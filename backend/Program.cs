@@ -68,6 +68,7 @@ builder.Services.Configure<AiOptions>(
     builder.Configuration.GetSection(AiOptions.SectionName));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IProfileService, ProfileService>();
+builder.Services.AddSingleton<ICoverLetterDocumentService, CoverLetterDocumentService>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<ICareerTrackerService, CareerTrackerService>();
 builder.Services.AddHttpClient<IJobFetcherService, JobFetcherService>(client =>

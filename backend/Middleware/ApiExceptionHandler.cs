@@ -24,8 +24,12 @@ internal sealed class ApiExceptionHandler(
                 (StatusCodes.Status422UnprocessableEntity, "Sumber lowongan tidak tersedia", "Artikel tidak lagi ditemukan di feed sumber. Buka tautan sumber untuk memeriksanya."),
             CvTextUnavailableException cvException =>
                 (StatusCodes.Status422UnprocessableEntity, "Teks CV tidak terbaca", cvException.Message),
-            AiExtractionUnavailableException =>
-                (StatusCodes.Status502BadGateway, "Ekstraksi AI gagal", "Gemini belum berhasil mengambil rincian lowongan. Periksa model dan API key, lalu coba lagi. Data yang tersimpan tidak diubah."),
+            AiExtractionUnavailableException aiException =>
+                (StatusCodes.Status502BadGateway,
+                    "Ekstraksi AI gagal",
+                    aiException.HasCustomMessage
+                        ? aiException.Message
+                        : "Gemini belum berhasil mengambil rincian lowongan. Periksa model dan API key, lalu coba lagi. Data yang tersimpan tidak diubah."),
             _ => (0, string.Empty, string.Empty)
         };
 

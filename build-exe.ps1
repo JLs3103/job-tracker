@@ -38,12 +38,19 @@ $publishArgs = @(
     '-p:OutputType=WinExe',
     '--output', $publishDir
 )
-if (Test-Path $assetsFile) {
-    $publishArgs += '--no-restore'
-}
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish failed with exit code $LASTEXITCODE."
+    $publishExitCode = $LASTEXITCODE
+    if (-not (Test-Path $assetsFile)) {
+        throw "dotnet publish failed with exit code $publishExitCode."
+    }
+
+    Write-Host 'Publish with restore failed. Retrying with --no-restore...'
+    $publishArgs += '--no-restore'
+    & dotnet @publishArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed with exit code $LASTEXITCODE."
+    }
 }
 
 $sourceDb = Join-Path $backendDir 'jobs.db'
@@ -74,6 +81,11 @@ if (Test-Path $sourceProfile) {
     if (-not (Test-Path $targetProfile)) {
         Copy-Item $sourceProfile $targetProfile -Force
     }
+}
+
+$sourceCoverLetterProfile = Join-Path $backendDir 'Data\cover_letter_profile.md'
+if (Test-Path $sourceCoverLetterProfile) {
+    Copy-Item $sourceCoverLetterProfile (Join-Path $publishDataDir 'cover_letter_profile.md') -Force
 }
 
 Write-Host ''

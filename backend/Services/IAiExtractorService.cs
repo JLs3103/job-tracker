@@ -11,4 +11,8 @@ public interface IAiExtractorService
     Task<CandidateProfile> ExtractProfileFromCvAsync(
         string cvText,
         CancellationToken cancellationToken);
+
+    Task<GenerateCoverLetterResponse> GenerateCoverLetterAsync(
+        GenerateCoverLetterRequest request,
+        CancellationToken cancellationToken);
 }

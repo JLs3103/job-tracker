@@ -19,3 +19,5 @@ backend/appsettings.Development.json
 documentation/
 clear_jobs.py
 Career.xlsx
+references/
+backend/Data/cover_letter_profile.md

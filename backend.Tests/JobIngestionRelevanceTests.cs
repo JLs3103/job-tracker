@@ -500,6 +500,58 @@ public sealed class JobIngestionRelevanceTests
             string cvText,
             CancellationToken cancellationToken) =>
             Task.FromResult(DefaultTestProfile());
+
+        public Task<GenerateCoverLetterResponse> GenerateCoverLetterAsync(
+            GenerateCoverLetterRequest request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new GenerateCoverLetterResponse(
+                request.CompanyName,
+                request.JobTitle,
+                request.Location,
+                "English",
+                "Stub",
+                ["Joan Putra Feodora Lase"],
+                "Dear Hiring Manager,",
+                ["P1", "P2", "P3", "P4"],
+                "Sincerely,",
+                "Intro",
+                "Rp 8.000.000",
+                "Rp 8.000.000 – Rp 9.000.000",
+                "Standard."));
+    }
+
+    [Fact]
+    public void CoverLetterDocumentService_BuildsValidDocxAndPdfInMemory()
+    {
+        var docService = new CoverLetterDocumentService();
+        var request = new ExportCoverLetterRequest
+        {
+            CompanyName = "PT Astra Honda Motor",
+            JobTitle = "Full Stack Developer",
+            Location = "Jakarta",
+            Salutation = "Dear Hiring Manager,",
+            Paragraphs =
+            [
+                "Paragraph 1 opening.",
+                "Paragraph 2 technical match.",
+                "Paragraph 3 AI orchestration.",
+                "Paragraph 4 security mindset."
+            ],
+            Closing = "Sincerely,",
+            Format = "docx"
+        };
+
+        var docxBytes = docService.BuildDocx(request);
+        var pdfBytes = docService.BuildPdf(request);
+
+        Assert.True(docxBytes.Length > 1000);
+        Assert.Equal((byte)'P', docxBytes[0]);
+        Assert.Equal((byte)'K', docxBytes[1]);
+        Assert.True(pdfBytes.Length > 1000);
+        Assert.Equal("%PDF-"u8.ToArray(), pdfBytes[..5]);
+        Assert.Equal(
+            "Cover Letter_Joan Putra Feodora Lase_PT Astra Honda Motor_Full Stack Developer.pdf",
+            docService.BuildFileName(request.CompanyName, request.JobTitle, "pdf"));
     }
 
     private sealed class StubHttpClientFactory(HttpClient client) : IHttpClientFactory

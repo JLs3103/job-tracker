@@ -13,6 +13,7 @@ import {
   updateApplication,
   updateCareerSite,
 } from '../services/careerApi'
+import type { CoverLetterPrefill } from '../types/coverLetter'
 import { ConfirmDialog } from './ConfirmDialog'
 import type {
   ApplicationResult,
@@ -111,7 +112,11 @@ function inferOnGoingSource(link: string, notes: string | null): string {
   return 'Bookmark Manual'
 }
 
-export function CareerTracker() {
+interface CareerTrackerProps {
+  onCreateCoverLetter: (prefill: CoverLetterPrefill) => void
+}
+
+export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
   const [activeTab, setActiveTab] = useState<CareerTab>('applied')
   const [applications, setApplications] = useState<JobApplication[]>([])
   const [onGoingJobs, setOnGoingJobs] = useState<OnGoingJob[]>([])
@@ -982,6 +987,18 @@ export function CareerTracker() {
                       >
                         Buka Link
                       </a>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          onCreateCoverLetter({
+                            companyName: item.company,
+                            jobTitle: item.jobTitle,
+                          })
+                        }
+                      >
+                        Cover Letter
+                      </button>
                       <button
                         type="button"
                         className="button button-primary"

@@ -1220,6 +1220,108 @@ select:focus-visible {
   gap: 5px;
 }
 
+.cover-jd-field {
+  margin-top: 12px;
+}
+
+.cover-letter-results {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.cover-letter-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.salary-range-line {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.jd-attachments {
+  margin-top: 12px;
+}
+
+.jd-dropzone {
+  margin-bottom: 10px;
+}
+
+.jd-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.jd-thumb-card {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-soft);
+}
+
+.jd-thumb-img {
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+  display: block;
+}
+
+.jd-thumb-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.jd-thumb-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-generate-bar {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.auto-save-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-save-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.saved-folder-banner {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.saved-folder-banner p {
+  flex: 1 1 240px;
+  word-break: break-word;
+}
+
 @media (max-width: 760px) {
   .app-header {
     min-height: 72px;

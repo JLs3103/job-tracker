@@ -7,6 +7,7 @@ import {
 } from 'react'
 import { CareerTracker } from './components/CareerTracker'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { CoverLetterGenerator } from './components/CoverLetterGenerator'
 import { EmptyState } from './components/EmptyState'
 import { Header, type AppPage } from './components/Header'
 import { JobCard } from './components/JobCard'
@@ -33,6 +34,7 @@ import {
   type JobStatus,
   type RefreshResponse,
 } from './types/job'
+import type { CoverLetterPrefill } from './types/coverLetter'
 import './App.css'
 
 const JOBS_PER_PAGE = 20
@@ -69,6 +71,9 @@ function getPaginationItems(
 
 function App() {
   const [activePage, setActivePage] = useState<AppPage>('jobs')
+  const [coverLetterPrefill, setCoverLetterPrefill] =
+    useState<CoverLetterPrefill | null>(null)
+  const [coverLetterKey, setCoverLetterKey] = useState(0)
   const [jobs, setJobs] = useState<JobPosting[]>([])
   const [activeStatus, setActiveStatus] = useState<JobStatus>('NEW')
   const [source, setSource] = useState<JobSource | 'ALL'>('ALL')
@@ -300,6 +305,12 @@ function App() {
     }
   }
 
+  const handleOpenCoverLetter = (prefill: CoverLetterPrefill) => {
+    setCoverLetterPrefill(prefill)
+    setCoverLetterKey((current) => current + 1)
+    setActivePage('cover-letter')
+  }
+
   return (
     <div className="app-shell">
       <Header
@@ -312,7 +323,12 @@ function App() {
       />
       <main className="main-content">
         {activePage === 'career' ? (
-          <CareerTracker />
+          <CareerTracker onCreateCoverLetter={handleOpenCoverLetter} />
+        ) : activePage === 'cover-letter' ? (
+          <CoverLetterGenerator
+            key={coverLetterKey}
+            prefill={coverLetterPrefill}
+          />
         ) : (
           <>
         <section className="page-intro" aria-labelledby="page-title">
@@ -391,6 +407,7 @@ function App() {
                   isRetryingExtraction={retryingExtractionIds.includes(job.id)}
                   onRetryExtraction={handleRetryExtraction}
                   onStatusChange={handleStatusChange}
+                  onCreateCoverLetter={handleOpenCoverLetter}
                 />
               ))}
             </section>
