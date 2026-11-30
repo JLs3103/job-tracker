@@ -1019,7 +1019,7 @@ select:focus-visible {
 }
 
 .career-toolbar .search-field {
-  flex: 1 1 240px;
+  flex: 1 1 180px;
 }
 
 .career-toolbar .source-field {
@@ -1080,6 +1080,39 @@ select:focus-visible {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+  transition: border-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
+}
+
+.career-card.is-draggable {
+  cursor: grab;
+}
+
+.career-card.is-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.career-card.is-drag-over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.career-site-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.career-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  user-select: none;
 }
 
 .career-card-top {

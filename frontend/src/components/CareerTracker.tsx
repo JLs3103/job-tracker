@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react'
 import {
   createApplication,
   createCareerSite,
@@ -10,6 +10,7 @@ import {
   getCareerSites,
   getOnGoingJobs,
   moveOnGoingToApplied,
+  reorderCareerSites,
   updateApplication,
   updateCareerSite,
 } from '../services/careerApi'
@@ -130,7 +131,8 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
     label: string
   } | null>(null)
 
-  const [appliedSearch, setAppliedSearch] = useState('')
+  const [appliedCompanySearch, setAppliedCompanySearch] = useState('')
+  const [appliedJobTitleSearch, setAppliedJobTitleSearch] = useState('')
   const [resultFilter, setResultFilter] = useState<ApplicationResult | 'ALL'>('ALL')
   const [appliedPage, setAppliedPage] = useState(1)
   const [appliedPageInput, setAppliedPageInput] = useState<string | null>(null)
@@ -164,6 +166,8 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
   const [siteLastJob, setSiteLastJob] = useState('')
   const [siteDrafts, setSiteDrafts] = useState<Record<number, string>>({})
   const [isSubmittingSite, setIsSubmittingSite] = useState(false)
+  const [draggedSiteId, setDraggedSiteId] = useState<number | null>(null)
+  const [dragOverSiteId, setDragOverSiteId] = useState<number | null>(null)
 
   useEffect(() => {
     let active = true
@@ -194,17 +198,20 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
   }, [])
 
   const filteredApplications = useMemo(() => {
-    const query = appliedSearch.trim().toLocaleLowerCase()
+    const companyQuery = appliedCompanySearch.trim().toLocaleLowerCase()
+    const jobTitleQuery = appliedJobTitleSearch.trim().toLocaleLowerCase()
     return applications
       .filter((item) => resultFilter === 'ALL' || item.result === resultFilter)
       .filter((item) => {
-        if (!query) return true
-        return [item.company, item.jobTitle, item.appliedVia, item.status]
-          .join(' ')
-          .toLocaleLowerCase()
-          .includes(query)
+        if (companyQuery && !item.company.toLocaleLowerCase().includes(companyQuery)) {
+          return false
+        }
+        if (jobTitleQuery && !item.jobTitle.toLocaleLowerCase().includes(jobTitleQuery)) {
+          return false
+        }
+        return true
       })
-  }, [applications, appliedSearch, resultFilter])
+  }, [applications, appliedCompanySearch, appliedJobTitleSearch, resultFilter])
 
   const appliedPageCount = Math.max(
     1,
@@ -241,6 +248,73 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
         .includes(query),
     )
   }, [careerSites, siteSearch])
+
+  const canReorderSites = siteSearch.trim().length === 0
+
+  const handleSiteDragStart = (event: DragEvent<HTMLElement>, siteId: number) => {
+    if (!canReorderSites) {
+      event.preventDefault()
+      return
+    }
+    const target = event.target as HTMLElement | null
+    if (target?.closest('input, textarea, select, button, a')) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(siteId))
+    setDraggedSiteId(siteId)
+  }
+
+  const handleSiteDragOver = (event: DragEvent<HTMLElement>, targetSiteId: number) => {
+    if (!canReorderSites || draggedSiteId === null || draggedSiteId === targetSiteId) {
+      return
+    }
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    if (dragOverSiteId !== targetSiteId) {
+      setDragOverSiteId(targetSiteId)
+    }
+  }
+
+  const handleSiteDrop = async (event: DragEvent<HTMLElement>, targetSiteId: number) => {
+    event.preventDefault()
+    const sourceId = draggedSiteId
+    setDraggedSiteId(null)
+    setDragOverSiteId(null)
+
+    if (!canReorderSites || sourceId === null || sourceId === targetSiteId) {
+      return
+    }
+
+    const fromIndex = careerSites.findIndex((item) => item.id === sourceId)
+    const toIndex = careerSites.findIndex((item) => item.id === targetSiteId)
+    if (fromIndex === -1 || toIndex === -1) {
+      return
+    }
+
+    const previousSites = careerSites
+    const nextSites = [...careerSites]
+    const [moved] = nextSites.splice(fromIndex, 1)
+    nextSites.splice(toIndex, 0, moved)
+    setCareerSites(nextSites)
+    setErrorMessage(null)
+
+    try {
+      const saved = await reorderCareerSites(nextSites.map((item) => item.id))
+      setCareerSites(saved)
+    } catch (error: unknown) {
+      setCareerSites(previousSites)
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal menyimpan urutan Career Site.',
+      )
+    }
+  }
+
+  const handleSiteDragEnd = () => {
+    setDraggedSiteId(null)
+    setDragOverSiteId(null)
+  }
 
   const changeAppliedPage = (page: number) => {
     setAppliedPage(page)
@@ -548,13 +622,25 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
         <div className="career-section">
           <div className="career-toolbar">
             <label className="search-field">
-              <span className="field-label">Cari lamaran</span>
+              <span className="field-label">Cari Perusahaan</span>
               <input
                 type="search"
-                value={appliedSearch}
-                placeholder="Perusahaan, posisi, via, atau status"
+                value={appliedCompanySearch}
+                placeholder="Nama perusahaan..."
                 onChange={(e) => {
-                  setAppliedSearch(e.target.value)
+                  setAppliedCompanySearch(e.target.value)
+                  setAppliedPage(1)
+                }}
+              />
+            </label>
+            <label className="search-field">
+              <span className="field-label">Cari Job Title</span>
+              <input
+                type="search"
+                value={appliedJobTitleSearch}
+                placeholder="Posisi / job title..."
+                onChange={(e) => {
+                  setAppliedJobTitleSearch(e.target.value)
                   setAppliedPage(1)
                 }}
               />
@@ -1105,15 +1191,41 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
               const hasChanged = draft !== (site.lastJobUpdated ?? '')
 
               return (
-                <article className="career-card" key={site.id}>
+                <article
+                  className={[
+                    'career-card',
+                    canReorderSites ? 'is-draggable' : '',
+                    draggedSiteId === site.id ? 'is-dragging' : '',
+                    dragOverSiteId === site.id ? 'is-drag-over' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  key={site.id}
+                  draggable={canReorderSites}
+                  onDragStart={(e) => handleSiteDragStart(e, site.id)}
+                  onDragOver={(e) => handleSiteDragOver(e, site.id)}
+                  onDrop={(e) => handleSiteDrop(e, site.id)}
+                  onDragEnd={handleSiteDragEnd}
+                >
                   <div className="career-card-main">
-                    <div>
-                      <h2>{site.name}</h2>
-                      {site.lastCheckedAt && (
-                        <p className="company-name">
-                          Terakhir dicek: {formatDateTime(site.lastCheckedAt)}
-                        </p>
+                    <div className="career-site-title-row">
+                      {canReorderSites && (
+                        <span
+                          className="career-drag-handle"
+                          aria-hidden="true"
+                          title="Seret untuk mengubah urutan"
+                        >
+                          ⋮⋮
+                        </span>
                       )}
+                      <div>
+                        <h2>{site.name}</h2>
+                        {site.lastCheckedAt && (
+                          <p className="company-name">
+                            Terakhir dicek: {formatDateTime(site.lastCheckedAt)}
+                          </p>
+                        )}
+                      </div>
                     </div>
                     <div className="career-right-controls">
                       <a

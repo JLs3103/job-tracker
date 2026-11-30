@@ -136,3 +136,9 @@ public sealed record UpdateCareerSiteRequest
     [MaxLength(500)]
     public string? LastJobUpdated { get; init; }
 }
+
+public sealed record ReorderCareerSitesRequest
+{
+    [Required]
+    public required IReadOnlyList<int> OrderedIds { get; init; }
+}

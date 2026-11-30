@@ -264,3 +264,22 @@ export async function deleteCareerSite(id: number): Promise<void> {
   })
   await readCareerResponse<void>(response)
 }
+
+export async function reorderCareerSites(
+  orderedIds: number[],
+): Promise<CareerSite[]> {
+  if (isMockApi) {
+    const orderMap = new Map(orderedIds.map((id, index) => [id, index]))
+    mockSites.sort(
+      (a, b) => (orderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (orderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    )
+    return [...mockSites]
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/career/sites/reorder`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderedIds }),
+  })
+  return readCareerResponse<CareerSite[]>(response)
+}

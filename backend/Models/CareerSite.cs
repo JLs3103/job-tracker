@@ -16,4 +16,6 @@ public sealed class CareerSite
     public string? LastJobUpdated { get; set; }
 
     public DateTimeOffset? LastCheckedAt { get; set; }
+
+    public int SortOrder { get; set; }
 }

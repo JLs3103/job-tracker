@@ -144,4 +144,13 @@ public sealed class CareerTrackerController(ICareerTrackerService careerService)
         await careerService.DeleteCareerSiteAsync(id, cancellationToken);
         return NoContent();
     }
+
+    [HttpPut("sites/reorder")]
+    [ProducesResponseType(typeof(IReadOnlyList<CareerSiteResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<CareerSiteResponse>>> ReorderCareerSites(
+        [FromBody] ReorderCareerSitesRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await careerService.ReorderCareerSitesAsync(request.OrderedIds, cancellationToken));
+    }
 }

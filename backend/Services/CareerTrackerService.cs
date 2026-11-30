@@ -234,7 +234,8 @@ public sealed class CareerTrackerService(
     {
         var items = await dbContext.CareerSites
             .AsNoTracking()
-            .OrderBy(item => item.Id)
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Id)
             .ToListAsync(cancellationToken);
 
         return items.Select(ToResponse).ToArray();
@@ -245,12 +246,15 @@ public sealed class CareerTrackerService(
         CancellationToken cancellationToken)
     {
         var lastJobUpdated = NormalizeOptional(request.LastJobUpdated);
+        var nextSortOrder = (await dbContext.CareerSites
+            .MaxAsync(item => (int?)item.SortOrder, cancellationToken) ?? 0) + 1;
         var entity = new CareerSite
         {
             Name = request.Name.Trim(),
             Url = request.Url.Trim(),
             LastJobUpdated = lastJobUpdated,
-            LastCheckedAt = lastJobUpdated is not null ? timeProvider.GetUtcNow() : null
+            LastCheckedAt = lastJobUpdated is not null ? timeProvider.GetUtcNow() : null,
+            SortOrder = nextSortOrder
         };
 
         dbContext.CareerSites.Add(entity);
@@ -289,6 +293,37 @@ public sealed class CareerTrackerService(
 
         dbContext.CareerSites.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<CareerSiteResponse>> ReorderCareerSitesAsync(
+        IReadOnlyList<int> orderedIds,
+        CancellationToken cancellationToken)
+    {
+        var items = await dbContext.CareerSites
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Id)
+            .ToListAsync(cancellationToken);
+
+        var orderLookup = new Dictionary<int, int>();
+        for (var i = 0; i < orderedIds.Count; i++)
+        {
+            orderLookup.TryAdd(orderedIds[i], i + 1);
+        }
+
+        var fallbackOrder = orderLookup.Count + 1;
+        foreach (var item in items)
+        {
+            item.SortOrder = orderLookup.TryGetValue(item.Id, out var position)
+                ? position
+                : fallbackOrder++;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return items
+            .OrderBy(item => item.SortOrder)
+            .ThenBy(item => item.Id)
+            .Select(ToResponse)
+            .ToArray();
     }
 
     private static string InferAppliedVia(string link, string? notes)

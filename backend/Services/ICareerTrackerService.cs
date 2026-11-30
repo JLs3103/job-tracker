@@ -53,4 +53,8 @@ public interface ICareerTrackerService
         CancellationToken cancellationToken);
 
     Task DeleteCareerSiteAsync(int id, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<CareerSiteResponse>> ReorderCareerSitesAsync(
+        IReadOnlyList<int> orderedIds,
+        CancellationToken cancellationToken);
 }
