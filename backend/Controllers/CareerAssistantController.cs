@@ -1,0 +1,209 @@
+using System.Text;
+using backend.Data;
+using backend.Models;
+using backend.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace backend.Controllers;
+
+/// <summary>Context-aware AI Career and Interview Copilot grounded in user profile and tracker data.</summary>
+[ApiController]
+[Route("api/assistant")]
+[Produces("application/json")]
+public sealed class CareerAssistantController(
+    AppDbContext dbContext,
+    IAiExtractorService aiExtractorService) : ControllerBase
+{
+    [HttpGet("contexts")]
+    [ProducesResponseType(typeof(IReadOnlyList<AssistantContextOption>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<AssistantContextOption>>> GetContexts(
+        CancellationToken cancellationToken)
+    {
+        var applications = await dbContext.JobApplications
+            .AsNoTracking()
+            .OrderByDescending(item => item.LastUpdated)
+            .Take(25)
+            .Select(item => new AssistantContextOption(
+                $"application:{item.Id}",
+                "application",
+                item.Id,
+                $"[Job Applied] {item.Company} — {item.JobTitle}",
+                $"{item.Status} ({item.Result}) • via {item.AppliedVia}"))
+            .ToListAsync(cancellationToken);
+
+        var onGoing = await dbContext.OnGoingJobs
+            .AsNoTracking()
+            .OrderByDescending(item => item.CreatedAt)
+            .Take(25)
+            .Select(item => new AssistantContextOption(
+                $"ongoing:{item.Id}",
+                "ongoing",
+                item.Id,
+                $"[On Going] {item.Company} — {item.JobTitle}",
+                item.Notes ?? item.Link))
+            .ToListAsync(cancellationToken);
+
+        var postings = await dbContext.JobPostings
+            .AsNoTracking()
+            .Where(item => item.Status == JobStatus.SAVED || item.Status == JobStatus.NEW)
+            .OrderByDescending(item => item.MatchScore ?? -1)
+            .ThenByDescending(item => item.PublishedAt)
+            .Take(25)
+            .Select(item => new AssistantContextOption(
+                $"posting:{item.Id}",
+                "posting",
+                item.Id,
+                $"[Lowongan {item.Status}] {item.CompanyName} — {item.JobTitle}",
+                item.Location ?? item.Source.ToString()))
+            .ToListAsync(cancellationToken);
+
+        return Ok(applications.Concat(onGoing).Concat(postings).ToArray());
+    }
+
+    [HttpPost("chat")]
+    [ProducesResponseType(typeof(CareerChatResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    public async Task<ActionResult<CareerChatResponse>> Chat(
+        [FromBody] CareerChatRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Message))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Pesan kosong",
+                Detail = "Masukkan pertanyaan atau instruksi untuk AI Assistant."
+            });
+        }
+
+        var (contextBlock, contextLabel) = await BuildContextAsync(request, cancellationToken);
+        var response = await aiExtractorService.ChatCareerAssistantAsync(
+            request,
+            contextBlock,
+            contextLabel,
+            cancellationToken);
+
+        return Ok(response);
+    }
+
+    private async Task<(string ContextBlock, string? ContextLabel)> BuildContextAsync(
+        CareerChatRequest request,
+        CancellationToken cancellationToken)
+    {
+        var sb = new StringBuilder();
+        string? contextLabel = null;
+
+        if (request.JobPostingId is int postingId)
+        {
+            var job = await dbContext.JobPostings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == postingId, cancellationToken)
+                ?? throw new KeyNotFoundException($"Job posting with ID {postingId} was not found.");
+
+            contextLabel = $"{job.CompanyName} — {job.JobTitle}";
+            sb.AppendLine("## FOCUSED JOB POSTING (Lowongan IT)");
+            sb.AppendLine($"- Company: {job.CompanyName}");
+            sb.AppendLine($"- Job Title: {job.JobTitle}");
+            sb.AppendLine($"- Location: {job.Location ?? "Not specified"}");
+            sb.AppendLine($"- Source: {job.Source} ({job.ExternalUrl})");
+            if (job.MatchScore.HasValue)
+            {
+                sb.AppendLine($"- Match Score: {job.MatchScore.Value}% ({job.MatchReason ?? "N/A"})");
+            }
+            if (job.TargetRoles.Length > 0)
+            {
+                sb.AppendLine($"- Target Roles: {string.Join(", ", job.TargetRoles)}");
+            }
+            if (job.TechnicalSkills.Length > 0)
+            {
+                sb.AppendLine($"- Technical Skills: {string.Join(", ", job.TechnicalSkills)}");
+            }
+            if (job.Qualifications.Length > 0)
+            {
+                sb.AppendLine("- Qualifications:");
+                foreach (var qual in job.Qualifications)
+                {
+                    sb.AppendLine($"  - {qual}");
+                }
+            }
+            sb.AppendLine();
+        }
+        else if (request.JobApplicationId is int applicationId)
+        {
+            var app = await dbContext.JobApplications
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == applicationId, cancellationToken)
+                ?? throw new KeyNotFoundException($"Job application with ID {applicationId} was not found.");
+
+            contextLabel = $"{app.Company} — {app.JobTitle}";
+            sb.AppendLine("## FOCUSED JOB APPLICATION (Job Applied)");
+            sb.AppendLine($"- Company: {app.Company}");
+            sb.AppendLine($"- Job Title: {app.JobTitle}");
+            sb.AppendLine($"- Applied Via: {app.AppliedVia}");
+            sb.AppendLine($"- Applied Date: {app.AppliedDate:yyyy-MM-dd HH:mm}");
+            sb.AppendLine($"- Current Status: {app.Status}");
+            sb.AppendLine($"- Result: {app.Result}");
+            if (!string.IsNullOrWhiteSpace(app.AppliedLink))
+            {
+                sb.AppendLine($"- Link: {app.AppliedLink}");
+            }
+            sb.AppendLine();
+        }
+        else if (request.OnGoingJobId is int onGoingId)
+        {
+            var ongoing = await dbContext.OnGoingJobs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == onGoingId, cancellationToken)
+                ?? throw new KeyNotFoundException($"On-going job with ID {onGoingId} was not found.");
+
+            contextLabel = $"{ongoing.Company} — {ongoing.JobTitle}";
+            sb.AppendLine("## FOCUSED ON-GOING JOB (Target Lamaran)");
+            sb.AppendLine($"- Company: {ongoing.Company}");
+            sb.AppendLine($"- Job Title: {ongoing.JobTitle}");
+            sb.AppendLine($"- Link: {ongoing.Link}");
+            if (!string.IsNullOrWhiteSpace(ongoing.Notes))
+            {
+                sb.AppendLine($"- Notes: {ongoing.Notes}");
+            }
+            sb.AppendLine();
+        }
+
+        if (request.IncludeTrackerSummary)
+        {
+            var apps = await dbContext.JobApplications
+                .AsNoTracking()
+                .OrderByDescending(item => item.LastUpdated)
+                .ToListAsync(cancellationToken);
+
+            var inProgress = apps.Count(a => a.Result == ApplicationResult.InProgress);
+            var accepted = apps.Count(a => a.Result == ApplicationResult.Accepted);
+            var rejected = apps.Count(a => a.Result == ApplicationResult.Rejected);
+            var onGoingCount = await dbContext.OnGoingJobs.AsNoTracking().CountAsync(cancellationToken);
+
+            sb.AppendLine("## CAREER TRACKER SUMMARY");
+            sb.AppendLine($"- Total Applications: {apps.Count} (InProgress: {inProgress}, Accepted: {accepted}, Rejected: {rejected})");
+            sb.AppendLine($"- On-Going Bookmarks: {onGoingCount}");
+
+            if (apps.Count > 0)
+            {
+                var topPlatforms = apps
+                    .GroupBy(a => a.AppliedVia)
+                    .OrderByDescending(g => g.Count())
+                    .Take(5)
+                    .Select(g => $"{g.Key} ({g.Count()})");
+                sb.AppendLine($"- Top Applied Channels: {string.Join(", ", topPlatforms)}");
+                sb.AppendLine("- Recent Applications (latest 8):");
+                foreach (var item in apps.Take(8))
+                {
+                    sb.AppendLine($"  - {item.Company} | {item.JobTitle} | {item.Status} | {item.Result} | {item.AppliedVia} | {item.AppliedDate:yyyy-MM-dd}");
+                }
+            }
+        }
+
+        return (sb.ToString(), contextLabel);
+    }
+}

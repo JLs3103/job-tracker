@@ -14,6 +14,7 @@ import {
   updateApplication,
   updateCareerSite,
 } from '../services/careerApi'
+import type { AssistantContextRef } from '../types/assistant'
 import type { CoverLetterPrefill } from '../types/coverLetter'
 import { ConfirmDialog } from './ConfirmDialog'
 import type {
@@ -73,6 +74,7 @@ function inferOnGoingSource(link: string, notes: string | null): string {
     if (host.includes('bersamabumn.com')) return 'BersamaBUMN'
     if (host.includes('openkerja.id')) return 'OpenKerja'
     if (host.includes('okejobs.com')) return 'OkeJobs'
+    if (host.includes('infolokerkarawang123.com')) return 'Info Loker Karawang'
     if (host.includes('instagram.com')) return 'Instagram'
     if (host.includes('linkedin.com') || host.includes('lnkd.in')) return 'LinkedIn'
     if (host.includes('indeed.com')) return 'Indeed'
@@ -115,9 +117,13 @@ function inferOnGoingSource(link: string, notes: string | null): string {
 
 interface CareerTrackerProps {
   onCreateCoverLetter: (prefill: CoverLetterPrefill) => void
+  onAskAssistant: (context: AssistantContextRef) => void
 }
 
-export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
+export function CareerTracker({
+  onCreateCoverLetter,
+  onAskAssistant,
+}: CareerTrackerProps) {
   const [activeTab, setActiveTab] = useState<CareerTab>('applied')
   const [applications, setApplications] = useState<JobApplication[]>([])
   const [onGoingJobs, setOnGoingJobs] = useState<OnGoingJob[]>([])
@@ -886,6 +892,18 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
                       </label>
                       <button
                         type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          onAskAssistant({
+                            jobApplicationId: item.id,
+                            label: `${item.company} — ${item.jobTitle}`,
+                          })
+                        }
+                      >
+                        Tanya AI
+                      </button>
+                      <button
+                        type="button"
                         className="button button-quiet"
                         disabled={isBusy}
                         onClick={() => handleDeleteApplication(item)}
@@ -1084,6 +1102,18 @@ export function CareerTracker({ onCreateCoverLetter }: CareerTrackerProps) {
                         }
                       >
                         Cover Letter
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          onAskAssistant({
+                            onGoingJobId: item.id,
+                            label: `${item.company} — ${item.jobTitle}`,
+                          })
+                        }
+                      >
+                        Tanya AI
                       </button>
                       <button
                         type="button"

@@ -15,4 +15,10 @@ public interface IAiExtractorService
     Task<GenerateCoverLetterResponse> GenerateCoverLetterAsync(
         GenerateCoverLetterRequest request,
         CancellationToken cancellationToken);
+
+    Task<CareerChatResponse> ChatCareerAssistantAsync(
+        CareerChatRequest request,
+        string contextBlock,
+        string? contextLabel,
+        CancellationToken cancellationToken);
 }

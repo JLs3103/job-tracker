@@ -1,3 +1,4 @@
+import type { AssistantContextRef } from '../types/assistant'
 import type { CoverLetterPrefill } from '../types/coverLetter'
 import type { JobPosting, JobStatus } from '../types/job'
 
@@ -9,6 +10,7 @@ interface JobCardProps {
   onRetryExtraction: (id: number) => void
   onStatusChange: (id: number, status: JobStatus) => void
   onCreateCoverLetter: (prefill: CoverLetterPrefill) => void
+  onAskAssistant: (context: AssistantContextRef) => void
 }
 
 const publishedFormatter = new Intl.RelativeTimeFormat('id-ID', {
@@ -39,6 +41,7 @@ export function JobCard({
   onRetryExtraction,
   onStatusChange,
   onCreateCoverLetter,
+  onAskAssistant,
 }: JobCardProps) {
   const normalizedProfileSkills = new Set(
     profileSkills.map((skill) => skill.trim().toLocaleLowerCase()),
@@ -164,6 +167,18 @@ export function JobCard({
             }
           >
             Cover Letter
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={() =>
+              onAskAssistant({
+                jobPostingId: job.id,
+                label: `${job.companyName} — ${job.jobTitle}`,
+              })
+            }
+          >
+            Tanya AI
           </button>
           {job.status !== 'SAVED' && (
             <button

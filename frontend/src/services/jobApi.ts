@@ -28,6 +28,7 @@ const mockSources: JobSource[] = [
   'BersamaBUMN',
   'OpenKerja',
   'OkeJobs',
+  'InfoLokerKarawang',
 ]
 
 const hoursAgo = (hours: number) =>

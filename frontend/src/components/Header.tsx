@@ -1,4 +1,4 @@
-export type AppPage = 'jobs' | 'career' | 'cover-letter'
+export type AppPage = 'jobs' | 'career' | 'cover-letter' | 'assistant'
 
 interface HeaderProps {
   activePage: AppPage
@@ -75,6 +75,14 @@ export function Header({
             onClick={() => onPageChange('cover-letter')}
           >
             Cover Letter
+          </button>
+          <button
+            type="button"
+            className={`primary-nav-item${activePage === 'assistant' ? ' is-active' : ''}`}
+            aria-current={activePage === 'assistant' ? 'page' : undefined}
+            onClick={() => onPageChange('assistant')}
+          >
+            AI Assistant
           </button>
         </nav>
       </div>

@@ -23,6 +23,7 @@ const sourceLabels: Record<JobSource | 'ALL', string> = {
   BersamaBUMN: 'BersamaBUMN',
   OpenKerja: 'OpenKerja',
   OkeJobs: 'OkeJobs',
+  InfoLokerKarawang: 'Info Loker Karawang',
 }
 
 export function JobFilters({

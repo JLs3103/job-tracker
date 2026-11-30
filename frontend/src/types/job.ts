@@ -17,6 +17,7 @@ export const jobSources = [
   'BersamaBUMN',
   'OpenKerja',
   'OkeJobs',
+  'InfoLokerKarawang',
 ] as const
 
 export type JobSource = (typeof jobSources)[number]

@@ -1144,6 +1144,234 @@ public sealed class AiExtractorService(
         return firstLine.EndsWith(',') ? firstLine : $"{firstLine},";
     }
 
+    public async Task<CareerChatResponse> ChatCareerAssistantAsync(
+        CareerChatRequest request,
+        string contextBlock,
+        string? contextLabel,
+        CancellationToken cancellationToken)
+    {
+        var profileDoc = await LoadCoverLetterProfileAsync(cancellationToken);
+        var systemPrompt = BuildAssistantSystemPrompt(profileDoc, contextBlock, request.Language);
+        var effectiveMessage = BuildEffectiveAssistantUserMessage(
+            request.Message.Trim(),
+            request.Language);
+        var history = (request.History ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item.Content))
+            .TakeLast(10)
+            .ToArray();
+
+        var apiKey = options.Value.GeminiApiKey;
+        var hasApiKey = !string.IsNullOrWhiteSpace(apiKey);
+        if (hasApiKey)
+        {
+            var geminiReply = await TryChatWithGeminiAsync(
+                systemPrompt,
+                history,
+                effectiveMessage,
+                apiKey!,
+                cancellationToken);
+            if (!string.IsNullOrWhiteSpace(geminiReply))
+            {
+                return new CareerChatResponse(geminiReply.Trim(), "Gemini", contextLabel);
+            }
+        }
+
+        var ollamaReply = await TryChatWithOllamaAsync(
+            systemPrompt,
+            history,
+            effectiveMessage,
+            cancellationToken);
+        if (!string.IsNullOrWhiteSpace(ollamaReply))
+        {
+            return new CareerChatResponse(ollamaReply.Trim(), "Ollama", contextLabel);
+        }
+
+        var errorMsg = !hasApiKey
+            ? $"AI Assistant gagal merespons: Gemini API key belum dikonfigurasi dan Ollama lokal ({options.Value.OllamaModel}) tidak dapat dihubungi di {options.Value.OllamaBaseUrl}."
+            : $"AI Assistant gagal merespons: permintaan ke Gemini ({options.Value.GeminiModel}) dan fallback Ollama ({options.Value.OllamaModel}) tidak berhasil.";
+
+        throw new AiExtractionUnavailableException(errorMsg);
+    }
+
+    private async Task<string?> TryChatWithGeminiAsync(
+        string systemPrompt,
+        IReadOnlyList<CareerChatMessageDto> history,
+        string userMessage,
+        string apiKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(options.Value.GeminiModel)}:generateContent");
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+
+            var contents = new List<object>();
+            foreach (var msg in history)
+            {
+                var role = string.Equals(msg.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                    ? "model"
+                    : "user";
+                contents.Add(new
+                {
+                    role,
+                    parts = new[] { new { text = msg.Content.Trim() } }
+                });
+            }
+            contents.Add(new
+            {
+                role = "user",
+                parts = new[] { new { text = userMessage } }
+            });
+
+            request.Content = JsonContent.Create(new
+            {
+                systemInstruction = new
+                {
+                    parts = new[] { new { text = systemPrompt } }
+                },
+                contents
+            });
+
+            var httpClient = httpClientFactory.CreateClient(GeminiClientName);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                logger.LogWarning(
+                    "Gemini assistant chat returned HTTP {StatusCode}: {ErrorBody}; falling back to Ollama.",
+                    (int)response.StatusCode,
+                    errorBody);
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            return ReadGeneratedText(responseBody);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or JsonException or InvalidOperationException ||
+            (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(exception, "Gemini assistant chat failed; falling back to Ollama.");
+            return null;
+        }
+    }
+
+    private async Task<string?> TryChatWithOllamaAsync(
+        string systemPrompt,
+        IReadOnlyList<CareerChatMessageDto> history,
+        string userMessage,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var baseUrl = options.Value.OllamaBaseUrl.TrimEnd('/');
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{baseUrl}/api/chat");
+
+            var messages = new List<object>
+            {
+                new { role = "system", content = systemPrompt }
+            };
+            foreach (var msg in history)
+            {
+                var role = string.Equals(msg.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                    ? "assistant"
+                    : "user";
+                messages.Add(new { role, content = msg.Content.Trim() });
+            }
+            messages.Add(new { role = "user", content = userMessage });
+
+            request.Content = JsonContent.Create(new
+            {
+                model = options.Value.OllamaModel,
+                messages,
+                stream = false,
+                think = false,
+                options = new
+                {
+                    temperature = 0.4,
+                    num_ctx = 8192,
+                    num_predict = 1536
+                }
+            });
+
+            var httpClient = httpClientFactory.CreateClient(OllamaClientName);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                logger.LogWarning(
+                    "Ollama assistant chat returned HTTP {StatusCode}: {ErrorBody}.",
+                    (int)response.StatusCode,
+                    errorBody);
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            return ReadOllamaGeneratedText(responseBody);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or JsonException or InvalidOperationException ||
+            (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(exception, "Ollama assistant chat failed.");
+            return null;
+        }
+    }
+
+    private static string BuildEffectiveAssistantUserMessage(string userMessage, string? language)
+    {
+        if (string.Equals(language, "English", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{userMessage}\n\n[Language requirement: Write your entire response strictly in English, even if the message or profile above is in Indonesian.]";
+        }
+
+        if (string.Equals(language, "Indonesian", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{userMessage}\n\n[Language requirement: Write your entire response strictly in Indonesian, even if the message or job context above is in English.]";
+        }
+
+        return userMessage;
+    }
+
+    private static string BuildAssistantSystemPrompt(
+        string profileDoc,
+        string contextBlock,
+        string? language)
+    {
+        var trackerContext = string.IsNullOrWhiteSpace(contextBlock)
+            ? "(No specific job selected; answer using the verified candidate profile and general career guidance.)"
+            : contextBlock.Trim();
+
+        var languageRule = string.Equals(language, "English", StringComparison.OrdinalIgnoreCase)
+            ? "Reply strictly in English."
+            : string.Equals(language, "Indonesian", StringComparison.OrdinalIgnoreCase)
+                ? "Reply strictly in Indonesian."
+                : "Reply in the same language as the user's latest message (default to Indonesian unless the user asks or writes in English).";
+
+        return $"""
+            You are the user's personal Technical Career & Interview Copilot inside their Job Tracker app.
+            {languageRule}
+            Be concise, practical, honest, and grounded strictly in the Verified Candidate Profile and Job Tracker Context below.
+            Never invent fake work experience, certifications, or metrics. Specifically, never claim an official proctored CompTIA Security+ license—state it accurately as intensive SY0-701 curriculum training.
+            If the user asks for a mock interview, ask one realistic question at a time (or give structured feedback if they just answered a question).
+            If the user asks for a follow-up message or intro, provide ready-to-send copy.
+
+            {profileDoc}
+
+            {trackerContext}
+            """;
+    }
+
     private sealed record AiCoverLetterResponse(
         [property: JsonPropertyName("language")] string? Language,
         [property: JsonPropertyName("salutation")] string? Salutation,

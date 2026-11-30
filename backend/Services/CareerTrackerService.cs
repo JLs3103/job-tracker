@@ -350,6 +350,7 @@ public sealed class CareerTrackerService(
         if (host.Contains("bersamabumn.com")) return "BersamaBUMN";
         if (host.Contains("openkerja.id")) return "OpenKerja";
         if (host.Contains("okejobs.com")) return "OkeJobs";
+        if (host.Contains("infolokerkarawang123.com")) return "Info Loker Karawang";
         if (host.Contains("instagram.com")) return "Instagram";
         if (host.Contains("linkedin.com") || host.Contains("lnkd.in")) return "LinkedIn";
         if (host.Contains("indeed.com")) return "Indeed";

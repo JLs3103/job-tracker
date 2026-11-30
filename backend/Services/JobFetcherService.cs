@@ -33,8 +33,13 @@ public sealed class JobFetcherService(
             [JobSource.OpenKerja] =
                 $"https://www.openkerja.id/wp-json/wp/v2/lowongan?per_page={FeedPageSize}",
             [JobSource.OkeJobs] =
-                "https://okejobs.com/lowongan/feed"
+                "https://okejobs.com/lowongan/feed",
+            [JobSource.InfoLokerKarawang] =
+                $"https://www.infolokerkarawang123.com/feeds/posts/default?alt=json&max-results={FeedPageSize}"
         };
+
+    private static bool IsBloggerSource(JobSource source) =>
+        source is JobSource.LokerBlog or JobSource.InfoLokerKarawang;
 
     private static readonly Regex ScriptAndStylePattern = new(
         @"<(script|style)\b[^>]*>[\s\S]*?</\1\s*>",
@@ -104,7 +109,7 @@ public sealed class JobFetcherService(
                     cancellationToken);
                 response.EnsureSuccessStatusCode();
 
-                if (source != JobSource.LokerBlog && source != JobSource.OkeJobs)
+                if (!IsBloggerSource(source) && source != JobSource.OkeJobs)
                 {
                     totalPages = ReadWordPressTotalPages(response);
                 }
@@ -125,10 +130,10 @@ public sealed class JobFetcherService(
                     using var document = await JsonDocument.ParseAsync(
                         stream,
                         cancellationToken: cancellationToken);
-                    pageArticles = source == JobSource.LokerBlog
+                    pageArticles = IsBloggerSource(source)
                         ? ParseBloggerFeed(document.RootElement, source)
                         : ParseWordPressFeed(document.RootElement, source);
-                    if (source == JobSource.LokerBlog)
+                    if (IsBloggerSource(source))
                     {
                         bloggerNextUrl = ReadBloggerNextUrl(document.RootElement);
                     }
@@ -157,7 +162,7 @@ public sealed class JobFetcherService(
                 {
                     currentUrl = null;
                 }
-                else if (source == JobSource.LokerBlog)
+                else if (IsBloggerSource(source))
                 {
                     currentUrl = bloggerNextUrl;
                 }

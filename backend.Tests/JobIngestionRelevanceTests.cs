@@ -238,7 +238,8 @@ public sealed class JobIngestionRelevanceTests
                 return CreateOkeJobsRssResponse(published);
             }
 
-            if (host.Contains("lokerblog.com", StringComparison.OrdinalIgnoreCase))
+            if (host.Contains("lokerblog.com", StringComparison.OrdinalIgnoreCase) ||
+                host.Contains("infolokerkarawang123.com", StringComparison.OrdinalIgnoreCase))
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -251,7 +252,7 @@ public sealed class JobIngestionRelevanceTests
                                 "title": { "$t": "IT Support" },
                                 "content": { "$t": "<p>Helpdesk</p>" },
                                 "published": { "$t": "{{published}}" },
-                                "link": [{ "rel": "alternate", "href": "https://www.lokerblog.com/it-support" }]
+                                "link": [{ "rel": "alternate", "href": "https://{{host}}/it-support" }]
                               }
                             ]
                           }
@@ -287,11 +288,12 @@ public sealed class JobIngestionRelevanceTests
         var result = await fetcher.FetchAsync(CancellationToken.None);
 
         Assert.Equal(["OpenKerja"], result.FailedSources);
-        Assert.Equal(7, result.Articles.Count);
+        Assert.Equal(8, result.Articles.Count);
         Assert.Contains(result.Articles, a => a.Source == JobSource.LokerBUMN);
         Assert.Contains(result.Articles, a => a.Source == JobSource.BersamaBUMN);
         Assert.Contains(result.Articles, a => a.Source == JobSource.Disnakerja);
         Assert.Contains(result.Articles, a => a.Source == JobSource.OkeJobs);
+        Assert.Contains(result.Articles, a => a.Source == JobSource.InfoLokerKarawang);
     }
 
     [Fact]
@@ -314,7 +316,8 @@ public sealed class JobIngestionRelevanceTests
                 return CreateOkeJobsRssResponse(published);
             }
 
-            if (host.Contains("lokerblog.com", StringComparison.OrdinalIgnoreCase))
+            if (host.Contains("lokerblog.com", StringComparison.OrdinalIgnoreCase) ||
+                host.Contains("infolokerkarawang123.com", StringComparison.OrdinalIgnoreCase))
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -327,7 +330,7 @@ public sealed class JobIngestionRelevanceTests
                                 "title": { "$t": "IT Support" },
                                 "content": { "$t": "<p>Helpdesk</p>" },
                                 "published": { "$t": "{{published}}" },
-                                "link": [{ "rel": "alternate", "href": "https://www.lokerblog.com/it-support" }]
+                                "link": [{ "rel": "alternate", "href": "https://{{host}}/it-support" }]
                               }
                             ]
                           }
@@ -363,7 +366,7 @@ public sealed class JobIngestionRelevanceTests
         var result = await fetcher.FetchAsync(CancellationToken.None);
 
         Assert.Equal(["Bukajobs"], result.FailedSources);
-        Assert.Equal(7, result.Articles.Count);
+        Assert.Equal(8, result.Articles.Count);
     }
 
     private static HttpResponseMessage CreateOkeJobsRssResponse(string publishedIso)
@@ -518,6 +521,16 @@ public sealed class JobIngestionRelevanceTests
                 "Rp 8.000.000",
                 "Rp 8.000.000 – Rp 9.000.000",
                 "Standard."));
+
+        public Task<CareerChatResponse> ChatCareerAssistantAsync(
+            CareerChatRequest request,
+            string contextBlock,
+            string? contextLabel,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new CareerChatResponse(
+                "Stub assistant reply.",
+                "Stub",
+                contextLabel));
     }
 
     [Fact]

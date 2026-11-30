@@ -9,5 +9,6 @@ public enum JobSource
     LokerBUMN,
     BersamaBUMN,
     OpenKerja,
-    OkeJobs
+    OkeJobs,
+    InfoLokerKarawang
 }

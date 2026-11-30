@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
 } from 'react'
+import { CareerAssistant } from './components/CareerAssistant'
 import { CareerTracker } from './components/CareerTracker'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { CoverLetterGenerator } from './components/CoverLetterGenerator'
@@ -34,6 +35,7 @@ import {
   type JobStatus,
   type RefreshResponse,
 } from './types/job'
+import type { AssistantContextRef } from './types/assistant'
 import type { CoverLetterPrefill } from './types/coverLetter'
 import './App.css'
 
@@ -74,6 +76,9 @@ function App() {
   const [coverLetterPrefill, setCoverLetterPrefill] =
     useState<CoverLetterPrefill | null>(null)
   const [coverLetterKey, setCoverLetterKey] = useState(0)
+  const [assistantContext, setAssistantContext] =
+    useState<AssistantContextRef | null>(null)
+  const [assistantKey, setAssistantKey] = useState(0)
   const [jobs, setJobs] = useState<JobPosting[]>([])
   const [activeStatus, setActiveStatus] = useState<JobStatus>('NEW')
   const [source, setSource] = useState<JobSource | 'ALL'>('ALL')
@@ -311,6 +316,12 @@ function App() {
     setActivePage('cover-letter')
   }
 
+  const handleAskAssistant = (context: AssistantContextRef) => {
+    setAssistantContext(context)
+    setAssistantKey((current) => current + 1)
+    setActivePage('assistant')
+  }
+
   return (
     <div className="app-shell">
       <Header
@@ -323,11 +334,19 @@ function App() {
       />
       <main className="main-content">
         {activePage === 'career' ? (
-          <CareerTracker onCreateCoverLetter={handleOpenCoverLetter} />
+          <CareerTracker
+            onCreateCoverLetter={handleOpenCoverLetter}
+            onAskAssistant={handleAskAssistant}
+          />
         ) : activePage === 'cover-letter' ? (
           <CoverLetterGenerator
             key={coverLetterKey}
             prefill={coverLetterPrefill}
+          />
+        ) : activePage === 'assistant' ? (
+          <CareerAssistant
+            key={assistantKey}
+            initialContext={assistantContext}
           />
         ) : (
           <>
@@ -408,6 +427,7 @@ function App() {
                   onRetryExtraction={handleRetryExtraction}
                   onStatusChange={handleStatusChange}
                   onCreateCoverLetter={handleOpenCoverLetter}
+                  onAskAssistant={handleAskAssistant}
                 />
               ))}
             </section>
