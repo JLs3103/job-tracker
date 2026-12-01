@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from 'react'
 import { CareerAssistant } from './components/CareerAssistant'
-import { CareerTracker } from './components/CareerTracker'
+import { CareerTracker, type CareerTab } from './components/CareerTracker'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { CoverLetterGenerator } from './components/CoverLetterGenerator'
 import { EmptyState } from './components/EmptyState'
@@ -71,8 +71,46 @@ function getPaginationItems(
   return pages
 }
 
+function parseRoute(pathname: string): {
+  page: AppPage
+  careerTab: CareerTab
+} {
+  const normalized = pathname.replace(/\/+$/, '').toLowerCase() || '/'
+  if (normalized === '/career' || normalized === '/career/applied') {
+    return { page: 'career', careerTab: 'applied' }
+  }
+  if (normalized === '/career/ongoing') {
+    return { page: 'career', careerTab: 'ongoing' }
+  }
+  if (normalized === '/career/sites') {
+    return { page: 'career', careerTab: 'sites' }
+  }
+  if (normalized === '/cover-letter') {
+    return { page: 'cover-letter', careerTab: 'applied' }
+  }
+  if (normalized === '/assistant') {
+    return { page: 'assistant', careerTab: 'applied' }
+  }
+  return { page: 'jobs', careerTab: 'applied' }
+}
+
+function toRoutePath(page: AppPage, careerTab: CareerTab): string {
+  if (page === 'career') {
+    return `/career/${careerTab}`
+  }
+  if (page === 'cover-letter') {
+    return '/cover-letter'
+  }
+  if (page === 'assistant') {
+    return '/assistant'
+  }
+  return '/'
+}
+
 function App() {
-  const [activePage, setActivePage] = useState<AppPage>('jobs')
+  const initialRoute = useMemo(() => parseRoute(window.location.pathname), [])
+  const [activePage, setActivePage] = useState<AppPage>(initialRoute.page)
+  const [careerTab, setCareerTab] = useState<CareerTab>(initialRoute.careerTab)
   const [coverLetterPrefill, setCoverLetterPrefill] =
     useState<CoverLetterPrefill | null>(null)
   const [coverLetterKey, setCoverLetterKey] = useState(0)
@@ -310,23 +348,45 @@ function App() {
     }
   }
 
+  const navigateTo = useCallback((page: AppPage, nextCareerTab?: CareerTab) => {
+    const resolvedCareerTab = nextCareerTab ?? careerTab
+    setActivePage(page)
+    if (nextCareerTab) {
+      setCareerTab(nextCareerTab)
+    }
+    const targetPath = toRoutePath(page, resolvedCareerTab)
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath)
+    }
+  }, [careerTab])
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = parseRoute(window.location.pathname)
+      setActivePage(next.page)
+      setCareerTab(next.careerTab)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
   const handleOpenCoverLetter = (prefill: CoverLetterPrefill) => {
     setCoverLetterPrefill(prefill)
     setCoverLetterKey((current) => current + 1)
-    setActivePage('cover-letter')
+    navigateTo('cover-letter')
   }
 
   const handleAskAssistant = (context: AssistantContextRef) => {
     setAssistantContext(context)
     setAssistantKey((current) => current + 1)
-    setActivePage('assistant')
+    navigateTo('assistant')
   }
 
   return (
     <div className="app-shell">
       <Header
         activePage={activePage}
-        onPageChange={setActivePage}
+        onPageChange={(page) => navigateTo(page)}
         lastRefresh={lastRefresh}
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
@@ -335,6 +395,8 @@ function App() {
       <main className="main-content">
         {activePage === 'career' ? (
           <CareerTracker
+            activeTab={careerTab}
+            onTabChange={(nextTab) => navigateTo('career', nextTab)}
             onCreateCoverLetter={handleOpenCoverLetter}
             onAskAssistant={handleAskAssistant}
           />

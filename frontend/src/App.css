@@ -140,6 +140,8 @@ select:focus-visible {
 }
 
 .primary-nav-item {
+  display: inline-flex;
+  align-items: center;
   min-height: 36px;
   padding: 6px 12px;
   border: 0;
@@ -148,6 +150,7 @@ select:focus-visible {
   color: var(--muted);
   font-size: 13px;
   font-weight: 650;
+  text-decoration: none;
 }
 
 .primary-nav-item:hover {
@@ -349,6 +352,7 @@ select:focus-visible {
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
+  text-decoration: none;
 }
 
 .status-tab::after {
@@ -1083,13 +1087,8 @@ select:focus-visible {
   transition: border-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
 }
 
-.career-card.is-draggable {
-  cursor: grab;
-}
-
 .career-card.is-dragging {
   opacity: 0.55;
-  cursor: grabbing;
 }
 
 .career-card.is-drag-over {
@@ -1113,6 +1112,11 @@ select:focus-visible {
   line-height: 1.2;
   letter-spacing: -1px;
   user-select: none;
+  cursor: grab;
+}
+
+.career-drag-handle:active {
+  cursor: grabbing;
 }
 
 .career-card-top {

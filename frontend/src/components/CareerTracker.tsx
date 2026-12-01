@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type MouseEvent } from 'react'
 import {
   createApplication,
   createCareerSite,
@@ -24,7 +24,7 @@ import type {
   OnGoingJob,
 } from '../types/career'
 
-type CareerTab = 'applied' | 'ongoing' | 'sites'
+export type CareerTab = 'applied' | 'ongoing' | 'sites'
 
 const ITEMS_PER_PAGE = 20
 
@@ -116,15 +116,24 @@ function inferOnGoingSource(link: string, notes: string | null): string {
 }
 
 interface CareerTrackerProps {
+  activeTab?: CareerTab
+  onTabChange?: (tab: CareerTab) => void
   onCreateCoverLetter: (prefill: CoverLetterPrefill) => void
   onAskAssistant: (context: AssistantContextRef) => void
 }
 
 export function CareerTracker({
+  activeTab: controlledTab,
+  onTabChange,
   onCreateCoverLetter,
   onAskAssistant,
 }: CareerTrackerProps) {
-  const [activeTab, setActiveTab] = useState<CareerTab>('applied')
+  const [internalTab, setInternalTab] = useState<CareerTab>('applied')
+  const activeTab = controlledTab ?? internalTab
+  const setActiveTab = (nextTab: CareerTab) => {
+    setInternalTab(nextTab)
+    onTabChange?.(nextTab)
+  }
   const [applications, setApplications] = useState<JobApplication[]>([])
   const [onGoingJobs, setOnGoingJobs] = useState<OnGoingJob[]>([])
   const [careerSites, setCareerSites] = useState<CareerSite[]>([])
@@ -262,13 +271,12 @@ export function CareerTracker({
       event.preventDefault()
       return
     }
-    const target = event.target as HTMLElement | null
-    if (target?.closest('input, textarea, select, button, a')) {
-      event.preventDefault()
-      return
-    }
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(siteId))
+    const card = event.currentTarget.closest('.career-card')
+    if (card instanceof HTMLElement) {
+      event.dataTransfer.setDragImage(card, 24, 24)
+    }
     setDraggedSiteId(siteId)
   }
 
@@ -590,33 +598,35 @@ export function CareerTracker({
       )}
 
       <nav className="status-tabs" aria-label="Tab Career Tracker">
-        <button
-          type="button"
-          className={`status-tab${activeTab === 'applied' ? ' is-active' : ''}`}
-          aria-pressed={activeTab === 'applied'}
-          onClick={() => setActiveTab('applied')}
-        >
-          <span>Job Applied</span>
-          <span className="status-count">{applications.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`status-tab${activeTab === 'ongoing' ? ' is-active' : ''}`}
-          aria-pressed={activeTab === 'ongoing'}
-          onClick={() => setActiveTab('ongoing')}
-        >
-          <span>On Going</span>
-          <span className="status-count">{onGoingJobs.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`status-tab${activeTab === 'sites' ? ' is-active' : ''}`}
-          aria-pressed={activeTab === 'sites'}
-          onClick={() => setActiveTab('sites')}
-        >
-          <span>Career Site</span>
-          <span className="status-count">{careerSites.length}</span>
-        </button>
+        {(
+          [
+            { tab: 'applied', label: 'Job Applied', href: '/career/applied', count: applications.length },
+            { tab: 'ongoing', label: 'On Going', href: '/career/ongoing', count: onGoingJobs.length },
+            { tab: 'sites', label: 'Career Site', href: '/career/sites', count: careerSites.length },
+          ] as const
+        ).map((item) => (
+          <a
+            key={item.tab}
+            href={item.href}
+            className={`status-tab${activeTab === item.tab ? ' is-active' : ''}`}
+            aria-current={activeTab === item.tab ? 'page' : undefined}
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+              if (
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                setActiveTab(item.tab)
+              }
+            }}
+          >
+            <span>{item.label}</span>
+            <span className="status-count">{item.count}</span>
+          </a>
+        ))}
       </nav>
 
       {isLoading ? (
@@ -1224,26 +1234,25 @@ export function CareerTracker({
                 <article
                   className={[
                     'career-card',
-                    canReorderSites ? 'is-draggable' : '',
                     draggedSiteId === site.id ? 'is-dragging' : '',
                     dragOverSiteId === site.id ? 'is-drag-over' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   key={site.id}
-                  draggable={canReorderSites}
-                  onDragStart={(e) => handleSiteDragStart(e, site.id)}
                   onDragOver={(e) => handleSiteDragOver(e, site.id)}
                   onDrop={(e) => handleSiteDrop(e, site.id)}
-                  onDragEnd={handleSiteDragEnd}
                 >
                   <div className="career-card-main">
                     <div className="career-site-title-row">
                       {canReorderSites && (
                         <span
                           className="career-drag-handle"
-                          aria-hidden="true"
+                          draggable
+                          aria-label={`Seret untuk mengubah urutan ${site.name}`}
                           title="Seret untuk mengubah urutan"
+                          onDragStart={(e) => handleSiteDragStart(e, site.id)}
+                          onDragEnd={handleSiteDragEnd}
                         >
                           ⋮⋮
                         </span>

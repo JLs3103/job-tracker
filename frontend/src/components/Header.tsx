@@ -1,4 +1,13 @@
+import type { MouseEvent } from 'react'
+
 export type AppPage = 'jobs' | 'career' | 'cover-letter' | 'assistant'
+
+const navItems: Array<{ page: AppPage; label: string; href: string }> = [
+  { page: 'jobs', label: 'Lowongan IT', href: '/' },
+  { page: 'career', label: 'Career Tracker', href: '/career/applied' },
+  { page: 'cover-letter', label: 'Cover Letter', href: '/cover-letter' },
+  { page: 'assistant', label: 'AI Assistant', href: '/assistant' },
+]
 
 interface HeaderProps {
   activePage: AppPage
@@ -52,38 +61,28 @@ export function Header({
           </span>
         </a>
         <nav className="primary-nav" aria-label="Menu utama">
-          <button
-            type="button"
-            className={`primary-nav-item${activePage === 'jobs' ? ' is-active' : ''}`}
-            aria-current={activePage === 'jobs' ? 'page' : undefined}
-            onClick={() => onPageChange('jobs')}
-          >
-            Lowongan IT
-          </button>
-          <button
-            type="button"
-            className={`primary-nav-item${activePage === 'career' ? ' is-active' : ''}`}
-            aria-current={activePage === 'career' ? 'page' : undefined}
-            onClick={() => onPageChange('career')}
-          >
-            Career Tracker
-          </button>
-          <button
-            type="button"
-            className={`primary-nav-item${activePage === 'cover-letter' ? ' is-active' : ''}`}
-            aria-current={activePage === 'cover-letter' ? 'page' : undefined}
-            onClick={() => onPageChange('cover-letter')}
-          >
-            Cover Letter
-          </button>
-          <button
-            type="button"
-            className={`primary-nav-item${activePage === 'assistant' ? ' is-active' : ''}`}
-            aria-current={activePage === 'assistant' ? 'page' : undefined}
-            onClick={() => onPageChange('assistant')}
-          >
-            AI Assistant
-          </button>
+          {navItems.map((item) => (
+            <a
+              key={item.page}
+              href={item.href}
+              className={`primary-nav-item${activePage === item.page ? ' is-active' : ''}`}
+              aria-current={activePage === item.page ? 'page' : undefined}
+              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                if (
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault()
+                  onPageChange(item.page)
+                }
+              }}
+            >
+              {item.label}
+            </a>
+          ))}
         </nav>
       </div>
       <div className="header-actions">
