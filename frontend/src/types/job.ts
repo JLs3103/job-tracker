@@ -58,3 +58,13 @@ export interface RefreshResponse {
 export interface RefreshStateResponse {
   lastSuccessfulRefreshAt: string | null
 }
+
+export interface ResetJobsRequest {
+  statuses: JobStatus[]
+  resetRefreshState: boolean
+}
+
+export interface ResetJobsResponse {
+  deletedJobsCount: number
+  refreshStateReset: boolean
+}

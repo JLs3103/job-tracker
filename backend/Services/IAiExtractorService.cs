@@ -6,7 +6,8 @@ public interface IAiExtractorService
 {
     Task<JobExtraction> ExtractAsync(
         JobArticle article,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? targetFocusNames = null);
 
     Task<CandidateProfile> ExtractProfileFromCvAsync(
         string cvText,

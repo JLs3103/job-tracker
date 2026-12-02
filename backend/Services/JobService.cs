@@ -94,6 +94,25 @@ public sealed class JobService(
             publishedSince,
             refreshState?.LastSuccessfulRefreshAt);
 
+        var selectedTargets = await dbContext.JobTargetPresets
+            .AsNoTracking()
+            .Where(item => item.IsSelected)
+            .ToListAsync(cancellationToken);
+        var selectedMajors = await dbContext.JobMajorPresets
+            .AsNoTracking()
+            .Where(item => item.IsSelected)
+            .ToListAsync(cancellationToken);
+        var searchPref = await dbContext.JobSearchPreferences
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                item => item.Id == JobSearchPreference.SingletonId,
+                cancellationToken);
+        var educationLevels = searchPref?.EducationLevels ?? [];
+        var requireItClassification = selectedTargets.Count == 0 ||
+            selectedTargets.All(item =>
+                string.Equals(item.Category, "IT & Tech", StringComparison.OrdinalIgnoreCase) &&
+                !item.IsCustom);
+
         var fetchResult = await jobFetcher.FetchAsync(
             cancellationToken,
             publishedSince);
@@ -108,25 +127,35 @@ public sealed class JobService(
             .Where(article => knownUrls.Add(article.ExternalUrl))
             .Where(article => article.PublishedAt <= refreshedAt)
             .Where(article =>
-                ItJobFilter.IsRelevant(article.Title, article.CleanContent))
+                JobTargetFilter.IsRelevant(
+                    article.Title,
+                    article.CleanContent,
+                    selectedTargets,
+                    selectedMajors,
+                    educationLevels))
             .ToArray();
 
         logger.LogInformation(
-            "Fetched {ArticleCount} articles, {RelevantCount} new IT postings, and {FailedSourceCount} failed sources",
+            "Fetched {ArticleCount} articles, {RelevantCount} matching postings, and {FailedSourceCount} failed sources",
             fetchResult.Articles.Count,
             relevantArticles.Length,
             fetchResult.FailedSources.Count);
+
+        var targetFocusNames = requireItClassification
+            ? null
+            : selectedTargets.Select(item => item.Name).ToArray();
 
         var newJobs = new List<JobPosting>(relevantArticles.Length);
         foreach (var article in relevantArticles)
         {
             var extraction = await aiExtractor.ExtractAsync(
                 article,
-                cancellationToken);
-            if (!extraction.IsItJob)
+                cancellationToken,
+                targetFocusNames);
+            if (!extraction.IsItJob || string.IsNullOrWhiteSpace(extraction.JobTitle))
             {
                 logger.LogInformation(
-                    "Skipping non-IT job posting after AI classification for {JobUrl}",
+                    "Skipping non-matching job posting after AI classification for {JobUrl}",
                     article.ExternalUrl);
                 continue;
             }
@@ -297,6 +326,39 @@ public sealed class JobService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(job);
+    }
+
+    public async Task<ResetJobsResponse> ResetAsync(
+        ResetJobsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var deletedJobsCount = 0;
+        if (request.Statuses is { Length: > 0 })
+        {
+            var distinctStatuses = request.Statuses.Distinct().ToArray();
+            var jobsToDelete = await dbContext.JobPostings
+                .Where(job => distinctStatuses.Contains(job.Status))
+                .ToListAsync(cancellationToken);
+
+            deletedJobsCount = jobsToDelete.Count;
+            if (deletedJobsCount > 0)
+            {
+                dbContext.JobPostings.RemoveRange(jobsToDelete);
+            }
+        }
+
+        if (request.ResetRefreshState)
+        {
+            var states = await dbContext.JobRefreshStates
+                .ToListAsync(cancellationToken);
+            if (states.Count > 0)
+            {
+                dbContext.JobRefreshStates.RemoveRange(states);
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new ResetJobsResponse(deletedJobsCount, request.ResetRefreshState);
     }
 
     private static JobPostingResponse ToResponse(JobPosting job)

@@ -13,8 +13,10 @@ import { EmptyState } from './components/EmptyState'
 import { Header, type AppPage } from './components/Header'
 import { JobCard } from './components/JobCard'
 import { JobFilters } from './components/JobFilters'
+import { JobTargetsModal } from './components/JobTargetsModal'
 import { ProfileModal } from './components/ProfileModal'
 import { RefreshBanner } from './components/RefreshBanner'
+import { ResetJobsModal } from './components/ResetJobsModal'
 import { StatusTabs } from './components/StatusTabs'
 import {
   getJobs,
@@ -22,6 +24,7 @@ import {
   getRefreshState,
   isMockApi,
   refreshJobs,
+  resetJobs,
   retryJobExtraction,
   updateJobStatus,
   updateProfile,
@@ -34,9 +37,19 @@ import {
   type JobSource,
   type JobStatus,
   type RefreshResponse,
+  type ResetJobsRequest,
 } from './types/job'
+import {
+  createCustomMajor,
+  createCustomTarget,
+  deleteCustomMajor,
+  deleteCustomTarget,
+  getJobTargetPreferences,
+  updateJobTargetSelection,
+} from './services/targetApi'
 import type { AssistantContextRef } from './types/assistant'
 import type { CoverLetterPrefill } from './types/coverLetter'
+import type { JobTargetPreferences } from './types/targets'
 import './App.css'
 
 const JOBS_PER_PAGE = 20
@@ -136,6 +149,13 @@ function App() {
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [profileNotice, setProfileNotice] = useState<string | null>(null)
+  const [isResetOpen, setIsResetOpen] = useState(false)
+  const [isResetting, setIsResetting] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
+  const [targetPrefs, setTargetPrefs] = useState<JobTargetPreferences | null>(null)
+  const [isTargetsOpen, setIsTargetsOpen] = useState(false)
+  const [isSavingTargets, setIsSavingTargets] = useState(false)
+  const [targetsError, setTargetsError] = useState<string | null>(null)
 
   const loadJobs = useCallback(async () => {
     const result = await getJobs()
@@ -145,12 +165,13 @@ function App() {
   useEffect(() => {
     let active = true
 
-    Promise.all([getJobs(), getRefreshState(), getProfile()])
-      .then(([result, refreshState, loadedProfile]) => {
+    Promise.all([getJobs(), getRefreshState(), getProfile(), getJobTargetPreferences()])
+      .then(([result, refreshState, loadedProfile, loadedTargets]) => {
         if (active) {
           setJobs(result)
           setLastRefresh(refreshState.lastSuccessfulRefreshAt)
           setProfile(loadedProfile)
+          setTargetPrefs(loadedTargets)
         }
       })
       .catch((error: unknown) => {
@@ -382,6 +403,150 @@ function App() {
     navigateTo('assistant')
   }
 
+  const handleOpenReset = () => {
+    setResetError(null)
+    setIsResetOpen(true)
+  }
+
+  const handleOpenTargets = async () => {
+    setTargetsError(null)
+    if (!targetPrefs) {
+      try {
+        setTargetPrefs(await getJobTargetPreferences())
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Gagal memuat target kerja.',
+        )
+        return
+      }
+    }
+    setIsTargetsOpen(true)
+  }
+
+  const handleSaveTargetSelection = async (
+    selectedTargetIds: number[],
+    selectedMajorIds: number[],
+    educationLevels: string[],
+  ) => {
+    setIsSavingTargets(true)
+    setTargetsError(null)
+    try {
+      const updated = await updateJobTargetSelection({
+        selectedTargetIds,
+        selectedMajorIds,
+        educationLevels,
+      })
+      setTargetPrefs(updated)
+      setIsTargetsOpen(false)
+      setProfileNotice(
+        'Target kerja diperbarui. Klik Refresh Loker untuk menarik lowongan sesuai target baru.',
+      )
+    } catch (error) {
+      setTargetsError(
+        error instanceof Error ? error.message : 'Gagal menyimpan target kerja.',
+      )
+    } finally {
+      setIsSavingTargets(false)
+    }
+  }
+
+  const handleCreateCustomTarget = async (
+    name: string,
+    category: string,
+    keywords: string[],
+  ) => {
+    setIsSavingTargets(true)
+    setTargetsError(null)
+    try {
+      const updated = await createCustomTarget({
+        name,
+        category,
+        keywords,
+        selectImmediately: true,
+      })
+      setTargetPrefs(updated)
+    } catch (error) {
+      setTargetsError(
+        error instanceof Error ? error.message : 'Gagal menambah custom target.',
+      )
+    } finally {
+      setIsSavingTargets(false)
+    }
+  }
+
+  const handleDeleteCustomTarget = async (id: number) => {
+    setIsSavingTargets(true)
+    setTargetsError(null)
+    try {
+      setTargetPrefs(await deleteCustomTarget(id))
+    } catch (error) {
+      setTargetsError(
+        error instanceof Error ? error.message : 'Gagal menghapus custom target.',
+      )
+    } finally {
+      setIsSavingTargets(false)
+    }
+  }
+
+  const handleCreateCustomMajor = async (name: string, aliases: string[]) => {
+    setIsSavingTargets(true)
+    setTargetsError(null)
+    try {
+      const updated = await createCustomMajor({
+        name,
+        aliases,
+        selectImmediately: true,
+      })
+      setTargetPrefs(updated)
+    } catch (error) {
+      setTargetsError(
+        error instanceof Error ? error.message : 'Gagal menambah custom jurusan.',
+      )
+    } finally {
+      setIsSavingTargets(false)
+    }
+  }
+
+  const handleDeleteCustomMajor = async (id: number) => {
+    setIsSavingTargets(true)
+    setTargetsError(null)
+    try {
+      setTargetPrefs(await deleteCustomMajor(id))
+    } catch (error) {
+      setTargetsError(
+        error instanceof Error ? error.message : 'Gagal menghapus custom jurusan.',
+      )
+    } finally {
+      setIsSavingTargets(false)
+    }
+  }
+
+  const handleResetJobs = async (request: ResetJobsRequest) => {
+    setIsResetting(true)
+    setResetError(null)
+
+    try {
+      const result = await resetJobs(request)
+      await loadJobs()
+      if (result.refreshStateReset) {
+        setLastRefresh(null)
+        setRefreshResult(null)
+      }
+      setIsResetOpen(false)
+      setProfileNotice(
+        `Reset selesai: ${result.deletedJobsCount} lowongan dihapus${
+          result.refreshStateReset ? ' dan checkpoint waktu direset' : ''
+        }.`,
+      )
+    } catch (error) {
+      setResetError(
+        error instanceof Error ? error.message : 'Gagal menjalankan reset.',
+      )
+    } finally {
+      setIsResetting(false)
+    }
+  }
+
   return (
     <div className="app-shell">
       <Header
@@ -391,6 +556,8 @@ function App() {
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
         onOpenProfile={handleOpenProfile}
+        onOpenTargets={handleOpenTargets}
+        onOpenReset={handleOpenReset}
       />
       <main className="main-content">
         {activePage === 'career' ? (
@@ -603,6 +770,30 @@ function App() {
           errorMessage={profileError}
           onClose={() => setIsProfileOpen(false)}
           onSave={handleSaveProfile}
+        />
+      )}
+      {isResetOpen && (
+        <ResetJobsModal
+          counts={counts}
+          lastRefresh={lastRefresh}
+          isResetting={isResetting}
+          errorMessage={resetError}
+          onClose={() => setIsResetOpen(false)}
+          onConfirm={handleResetJobs}
+        />
+      )}
+      {isTargetsOpen && targetPrefs && (
+        <JobTargetsModal
+          key={`${targetPrefs.targets.length}-${targetPrefs.majors.length}`}
+          preferences={targetPrefs}
+          isSaving={isSavingTargets}
+          errorMessage={targetsError}
+          onClose={() => setIsTargetsOpen(false)}
+          onSaveSelection={handleSaveTargetSelection}
+          onCreateCustomTarget={handleCreateCustomTarget}
+          onDeleteCustomTarget={handleDeleteCustomTarget}
+          onCreateCustomMajor={handleCreateCustomMajor}
+          onDeleteCustomMajor={handleDeleteCustomMajor}
         />
       )}
       {errorMessage && (

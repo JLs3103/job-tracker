@@ -16,9 +16,14 @@ interface HeaderProps {
   isRefreshing: boolean
   onRefresh: () => void
   onOpenProfile: () => void
+  onOpenTargets: () => void
+  onOpenReset: () => void
 }
 
 const dateFormatter = new Intl.DateTimeFormat('id-ID', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
 })
@@ -30,14 +35,16 @@ export function Header({
   isRefreshing,
   onRefresh,
   onOpenProfile,
+  onOpenTargets,
+  onOpenReset,
 }: HeaderProps) {
   const refreshLabel = lastRefresh
-    ? `Terakhir diperbarui pukul ${dateFormatter.format(new Date(lastRefresh))}`
+    ? `Terakhir diperbarui ${dateFormatter.format(new Date(lastRefresh))}`
     : 'Belum pernah diperbarui'
 
   return (
     <header className="app-header">
-      <div className="header-left">
+      <div className="header-top">
         <a
           className="brand"
           href="/"
@@ -60,50 +67,64 @@ export function Header({
             <small>Personal job tracker</small>
           </span>
         </a>
-        <nav className="primary-nav" aria-label="Menu utama">
-          {navItems.map((item) => (
-            <a
-              key={item.page}
-              href={item.href}
-              className={`primary-nav-item${activePage === item.page ? ' is-active' : ''}`}
-              aria-current={activePage === item.page ? 'page' : undefined}
-              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                if (
-                  event.button === 0 &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey
-                ) {
-                  event.preventDefault()
-                  onPageChange(item.page)
-                }
-              }}
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
+        <div className="header-actions">
+          <p className="last-refresh" aria-live="polite">{refreshLabel}</p>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={onOpenProfile}
+          >
+            Profil CV
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={onOpenTargets}
+          >
+            Target Kerja
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={onOpenReset}
+          >
+            Reset
+          </button>
+          <button
+            className="button button-primary refresh-button"
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+          >
+            {isRefreshing && <span className="spinner" aria-hidden="true" />}
+            {isRefreshing ? 'Memeriksa...' : 'Refresh Loker'}
+          </button>
+        </div>
       </div>
-      <div className="header-actions">
-        <p className="last-refresh" aria-live="polite">{refreshLabel}</p>
-        <button
-          className="button button-secondary"
-          type="button"
-          onClick={onOpenProfile}
-        >
-          Profil CV
-        </button>
-        <button
-          className="button button-primary refresh-button"
-          type="button"
-          onClick={onRefresh}
-          disabled={isRefreshing}
-        >
-          {isRefreshing && <span className="spinner" aria-hidden="true" />}
-          {isRefreshing ? 'Memeriksa...' : 'Refresh Loker'}
-        </button>
-      </div>
+      <nav className="primary-nav" aria-label="Menu utama">
+        {navItems.map((item) => (
+          <a
+            key={item.page}
+            href={item.href}
+            className={`primary-nav-item${activePage === item.page ? ' is-active' : ''}`}
+            aria-current={activePage === item.page ? 'page' : undefined}
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+              if (
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                onPageChange(item.page)
+              }
+            }}
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
     </header>
   )
 }

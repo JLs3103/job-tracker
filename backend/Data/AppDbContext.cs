@@ -19,6 +19,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<CareerSite> CareerSites => Set<CareerSite>();
 
+    public DbSet<JobTargetPreset> JobTargetPresets => Set<JobTargetPreset>();
+
+    public DbSet<JobMajorPreset> JobMajorPresets => Set<JobMajorPreset>();
+
+    public DbSet<JobSearchPreference> JobSearchPreferences => Set<JobSearchPreference>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var entity = modelBuilder.Entity<JobPosting>();
@@ -87,6 +93,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             .HasConversion(
                 value => value.HasValue ? value.Value.ToUnixTimeMilliseconds() : (long?)null,
                 value => value.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(value.Value) : null);
+
+        var targetPreset = modelBuilder.Entity<JobTargetPreset>();
+        targetPreset.HasKey(item => item.Id);
+        targetPreset.HasIndex(item => item.Name).IsUnique();
+        targetPreset.Property(item => item.Name).HasMaxLength(120).IsRequired();
+        targetPreset.Property(item => item.Category).HasMaxLength(80).IsRequired();
+        ConfigureStringArray(targetPreset.Property(item => item.Keywords));
+
+        var majorPreset = modelBuilder.Entity<JobMajorPreset>();
+        majorPreset.HasKey(item => item.Id);
+        majorPreset.HasIndex(item => item.Name).IsUnique();
+        majorPreset.Property(item => item.Name).HasMaxLength(120).IsRequired();
+        ConfigureStringArray(majorPreset.Property(item => item.Aliases));
+
+        var searchPref = modelBuilder.Entity<JobSearchPreference>();
+        searchPref.HasKey(item => item.Id);
+        ConfigureStringArray(searchPref.Property(item => item.EducationLevels));
     }
 
     private static void ConfigureUnixTimestamp(PropertyBuilder<DateTimeOffset> property)

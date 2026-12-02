@@ -105,7 +105,7 @@ public sealed class CareerAssistantController(
                 ?? throw new KeyNotFoundException($"Job posting with ID {postingId} was not found.");
 
             contextLabel = $"{job.CompanyName} — {job.JobTitle}";
-            sb.AppendLine("## FOCUSED JOB POSTING (Lowongan IT)");
+            sb.AppendLine("## FOCUSED JOB POSTING (ACTIVE CONTEXT)");
             sb.AppendLine($"- Company: {job.CompanyName}");
             sb.AppendLine($"- Job Title: {job.JobTitle}");
             sb.AppendLine($"- Location: {job.Location ?? "Not specified"}");

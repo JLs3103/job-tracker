@@ -497,7 +497,8 @@ public sealed class JobIngestionRelevanceTests
     {
         public Task<JobExtraction> ExtractAsync(
             JobArticle article,
-            CancellationToken cancellationToken) => Task.FromResult(extract(article));
+            CancellationToken cancellationToken,
+            IReadOnlyList<string>? targetFocusNames = null) => Task.FromResult(extract(article));
 
         public Task<CandidateProfile> ExtractProfileFromCvAsync(
             string cvText,

@@ -23,4 +23,8 @@ public interface IJobService
         int id,
         JobStatus status,
         CancellationToken cancellationToken);
+
+    Task<ResetJobsResponse> ResetAsync(
+        ResetJobsRequest request,
+        CancellationToken cancellationToken);
 }

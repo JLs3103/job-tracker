@@ -5,6 +5,8 @@ import type {
   JobStatus,
   RefreshResponse,
   RefreshStateResponse,
+  ResetJobsRequest,
+  ResetJobsResponse,
 } from '../types/job'
 
 interface JobFilters {
@@ -415,4 +417,31 @@ export async function parseCvProfile(file: File): Promise<CandidateProfile> {
     body: formData,
   })
   return readResponse<CandidateProfile>(response)
+}
+
+export async function resetJobs(
+  request: ResetJobsRequest,
+): Promise<ResetJobsResponse> {
+  if (isMockApi) {
+    await wait(250)
+    const statusSet = new Set(request.statuses)
+    let deleted = 0
+    for (let i = mockJobs.length - 1; i >= 0; i -= 1) {
+      if (statusSet.has(mockJobs[i].status)) {
+        mockJobs.splice(i, 1)
+        deleted += 1
+      }
+    }
+    return {
+      deletedJobsCount: deleted,
+      refreshStateReset: request.resetRefreshState,
+    }
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/jobs/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  return readResponse<ResetJobsResponse>(response)
 }

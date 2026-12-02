@@ -87,4 +87,26 @@ public sealed class JobsController(IJobService jobService) : ControllerBase
             cancellationToken);
         return Ok(updatedJob);
     }
+
+    /// <summary>Deletes selected job statuses and/or resets the refresh timestamp checkpoint.</summary>
+    [HttpPost("reset")]
+    [ProducesResponseType(typeof(ResetJobsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ResetJobsResponse>> Reset(
+        [FromBody] ResetJobsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Statuses is not { Length: > 0 } && !request.ResetRefreshState)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Pilihan reset kosong",
+                Detail = "Pilih minimal satu status lowongan atau opsi reset checkpoint waktu."
+            });
+        }
+
+        var result = await jobService.ResetAsync(request, cancellationToken);
+        return Ok(result);
+    }
 }
