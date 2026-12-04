@@ -16,6 +16,10 @@ import {
 } from '../services/careerApi'
 import type { AssistantContextRef } from '../types/assistant'
 import type { CoverLetterPrefill } from '../types/coverLetter'
+import {
+  FOLLOW_UP_THRESHOLD_DAYS,
+  getDaysSince,
+} from '../utils/dashboardMetrics'
 import { ConfirmDialog } from './ConfirmDialog'
 import type {
   ApplicationResult,
@@ -181,6 +185,9 @@ export function CareerTracker({
   const [siteLastJob, setSiteLastJob] = useState('')
   const [siteDrafts, setSiteDrafts] = useState<Record<number, string>>({})
   const [isSubmittingSite, setIsSubmittingSite] = useState(false)
+  const [editingSiteId, setEditingSiteId] = useState<number | null>(null)
+  const [editingSiteName, setEditingSiteName] = useState('')
+  const [editingSiteUrl, setEditingSiteUrl] = useState('')
   const [draggedSiteId, setDraggedSiteId] = useState<number | null>(null)
   const [dragOverSiteId, setDragOverSiteId] = useState<number | null>(null)
 
@@ -537,6 +544,40 @@ export function CareerTracker({
     }
   }
 
+  const handleStartEditSite = (site: CareerSite) => {
+    setEditingSiteId(site.id)
+    setEditingSiteName(site.name)
+    setEditingSiteUrl(site.url)
+  }
+
+  const handleSaveSiteDetails = async (
+    event: FormEvent<HTMLFormElement>,
+    id: number,
+  ) => {
+    event.preventDefault()
+    if (!editingSiteName.trim() || !editingSiteUrl.trim()) return
+
+    markBusy(id)
+    setErrorMessage(null)
+    try {
+      const updated = await updateCareerSite(id, {
+        name: editingSiteName.trim(),
+        url: editingSiteUrl.trim(),
+      })
+      setCareerSites((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      )
+      setEditingSiteId(null)
+      setNoticeMessage(`Career Site "${updated.name}" diperbarui.`)
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal memperbarui Career Site.',
+      )
+    } finally {
+      unmarkBusy(id)
+    }
+  }
+
   const handleDeleteSite = (site: CareerSite) => {
     setPendingDelete({
       type: 'site',
@@ -803,6 +844,9 @@ export function CareerTracker({
             {pagedApplications.map((item) => {
               const isBusy = busyIds.includes(item.id)
               const isEditingStatus = editingStatusId === item.id
+              const needsFollowUp =
+                item.result === 'InProgress' &&
+                getDaysSince(item.lastUpdated) >= FOLLOW_UP_THRESHOLD_DAYS
 
               return (
                 <article className="career-card" key={item.id}>
@@ -814,6 +858,11 @@ export function CareerTracker({
                       >
                         {resultLabels[item.result]}
                       </span>
+                      {needsFollowUp && (
+                        <span className="career-followup-badge">
+                          Perlu Follow-Up
+                        </span>
+                      )}
                     </div>
                     <div className="career-dates">
                       <span>Dilamar: {formatDateTime(item.appliedDate)}</span>
@@ -1277,6 +1326,18 @@ export function CareerTracker({
                       </a>
                       <button
                         type="button"
+                        className="button button-secondary"
+                        disabled={isBusy}
+                        onClick={() =>
+                          editingSiteId === site.id
+                            ? setEditingSiteId(null)
+                            : handleStartEditSite(site)
+                        }
+                      >
+                        {editingSiteId === site.id ? 'Tutup Edit' : 'Edit'}
+                      </button>
+                      <button
+                        type="button"
                         className="button button-quiet"
                         disabled={isBusy}
                         onClick={() => handleDeleteSite(site)}
@@ -1285,6 +1346,52 @@ export function CareerTracker({
                       </button>
                     </div>
                   </div>
+                  {editingSiteId === site.id && (
+                    <form
+                      className="career-form-card"
+                      onSubmit={(e) => handleSaveSiteDetails(e, site.id)}
+                    >
+                      <div className="career-form-grid">
+                        <label className="profile-field">
+                          <span className="field-label">Nama / Portal</span>
+                          <input
+                            type="text"
+                            required
+                            disabled={isBusy}
+                            value={editingSiteName}
+                            onChange={(e) => setEditingSiteName(e.target.value)}
+                          />
+                        </label>
+                        <label className="profile-field">
+                          <span className="field-label">URL Career Site</span>
+                          <input
+                            type="url"
+                            required
+                            disabled={isBusy}
+                            value={editingSiteUrl}
+                            onChange={(e) => setEditingSiteUrl(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="career-form-actions">
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={isBusy}
+                          onClick={() => setEditingSiteId(null)}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          className="button button-primary"
+                          disabled={isBusy}
+                        >
+                          Simpan Perubahan
+                        </button>
+                      </div>
+                    </form>
+                  )}
                   <div className="site-progress-row">
                     <label className="site-progress-input">
                       <span className="taxonomy-label">Last Job Updated</span>

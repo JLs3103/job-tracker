@@ -210,25 +210,53 @@ function wait(milliseconds: number) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }
 
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+function getFriendlyStatusMessage(status: number): string | null {
+  switch (status) {
+    case 429:
+      return 'Terlalu banyak permintaan dalam waktu singkat. Mohon tunggu hingga jeda selesai sebelum mencoba lagi.'
+    case 502:
+      return 'Layanan AI sedang tidak tersedia. Periksa API key Gemini atau status Ollama, lalu coba lagi.'
+    case 503:
+      return 'Sumber lowongan sedang tidak dapat dijangkau. Periksa koneksi internet Anda lalu coba lagi.'
+    default:
+      return null
+  }
+}
+
 async function readResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.text()
-    let detail = body || response.statusText
+    let detail: string | null = null
     if (body && response.headers.get('content-type')?.includes('json')) {
-      const problem = JSON.parse(body) as {
-        detail?: unknown
-        title?: unknown
-      }
-      if (typeof problem.detail === 'string') {
-        detail = problem.detail
-      } else if (typeof problem.title === 'string') {
-        detail = problem.title
+      try {
+        const problem = JSON.parse(body) as {
+          detail?: unknown
+          title?: unknown
+        }
+        if (typeof problem.detail === 'string' && problem.detail.trim()) {
+          detail = problem.detail.trim()
+        } else if (typeof problem.title === 'string' && problem.title.trim()) {
+          detail = problem.title.trim()
+        }
+      } catch {
+        // ignore invalid json
       }
     }
 
-    throw new Error(
-      `Backend error (${response.status}): ${detail}`,
-    )
+    const message =
+      detail ??
+      getFriendlyStatusMessage(response.status) ??
+      `Permintaan gagal diproses (HTTP ${response.status}). Silakan coba lagi.`
+
+    throw new ApiError(response.status, message)
   }
 
   return (await response.json()) as T

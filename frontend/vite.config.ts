@@ -14,4 +14,12 @@ const cacheId = createHash('sha256')
 export default defineConfig({
   cacheDir: join(tmpdir(), 'job-tracker-vite', cacheId),
   plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5227',
+        changeOrigin: true,
+      },
+    },
+  },
 })

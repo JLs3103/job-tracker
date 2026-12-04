@@ -9,6 +9,7 @@ import { CareerAssistant } from './components/CareerAssistant'
 import { CareerTracker, type CareerTab } from './components/CareerTracker'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { CoverLetterGenerator } from './components/CoverLetterGenerator'
+import { Dashboard } from './components/Dashboard'
 import { EmptyState } from './components/EmptyState'
 import { Header, type AppPage } from './components/Header'
 import { JobCard } from './components/JobCard'
@@ -19,6 +20,7 @@ import { RefreshBanner } from './components/RefreshBanner'
 import { ResetJobsModal } from './components/ResetJobsModal'
 import { StatusTabs } from './components/StatusTabs'
 import {
+  ApiError,
   getJobs,
   getProfile,
   getRefreshState,
@@ -53,6 +55,18 @@ import type { JobTargetPreferences } from './types/targets'
 import './App.css'
 
 const JOBS_PER_PAGE = 20
+const REFRESH_COOLDOWN_MS = 60_000
+const REFRESH_COOLDOWN_STORAGE_KEY = 'job_tracker_refresh_cooldown_until'
+
+function readStoredCooldownUntil(): number {
+  try {
+    const raw = window.sessionStorage.getItem(REFRESH_COOLDOWN_STORAGE_KEY)
+    const parsed = raw ? Number.parseInt(raw, 10) : 0
+    return Number.isFinite(parsed) && parsed > Date.now() ? parsed : 0
+  } catch {
+    return 0
+  }
+}
 
 type PaginationItem = number | 'ellipsis'
 
@@ -89,6 +103,9 @@ function parseRoute(pathname: string): {
   careerTab: CareerTab
 } {
   const normalized = pathname.replace(/\/+$/, '').toLowerCase() || '/'
+  if (normalized === '/jobs') {
+    return { page: 'jobs', careerTab: 'applied' }
+  }
   if (normalized === '/career' || normalized === '/career/applied') {
     return { page: 'career', careerTab: 'applied' }
   }
@@ -104,10 +121,13 @@ function parseRoute(pathname: string): {
   if (normalized === '/assistant') {
     return { page: 'assistant', careerTab: 'applied' }
   }
-  return { page: 'jobs', careerTab: 'applied' }
+  return { page: 'dashboard', careerTab: 'applied' }
 }
 
 function toRoutePath(page: AppPage, careerTab: CareerTab): string {
+  if (page === 'jobs') {
+    return '/jobs'
+  }
   if (page === 'career') {
     return `/career/${careerTab}`
   }
@@ -141,6 +161,12 @@ function App() {
   const [refreshResult, setRefreshResult] = useState<RefreshResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshCooldownUntil, setRefreshCooldownUntil] = useState<number>(() =>
+    readStoredCooldownUntil(),
+  )
+  const [refreshCooldownSeconds, setRefreshCooldownSeconds] = useState<number>(() =>
+    Math.max(0, Math.ceil((readStoredCooldownUntil() - Date.now()) / 1000)),
+  )
   const [updatingIds, setUpdatingIds] = useState<number[]>([])
   const [retryingExtractionIds, setRetryingExtractionIds] = useState<number[]>([])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -255,7 +281,32 @@ function App() {
     setPageInput(null)
   }
 
+  useEffect(() => {
+    if (refreshCooldownUntil === 0) {
+      return
+    }
+
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((refreshCooldownUntil - Date.now()) / 1000),
+      )
+      setRefreshCooldownSeconds(remaining)
+      if (remaining === 0) {
+        setRefreshCooldownUntil(0)
+        try {
+          window.sessionStorage.removeItem(REFRESH_COOLDOWN_STORAGE_KEY)
+        } catch {
+          // ignore storage errors
+        }
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [refreshCooldownUntil])
+
   const handleRefresh = async () => {
+    if (isRefreshing || refreshCooldownSeconds > 0) return
+
     setIsRefreshing(true)
     setErrorMessage(null)
 
@@ -266,10 +317,27 @@ function App() {
       setRefreshResult(result)
       setLastRefresh(result.checkedAt)
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Gagal memperbarui lowongan.',
-      )
+      if (error instanceof ApiError && error.status === 429) {
+        setProfileNotice(
+          'Permintaan Refresh Loker masih dalam masa jeda 60 detik. Silakan tunggu hitungan mundur selesai.',
+        )
+      } else {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Gagal memperbarui lowongan.',
+        )
+      }
     } finally {
+      const nextCooldownUntil = Date.now() + REFRESH_COOLDOWN_MS
+      setRefreshCooldownUntil(nextCooldownUntil)
+      setRefreshCooldownSeconds(Math.ceil(REFRESH_COOLDOWN_MS / 1000))
+      try {
+        window.sessionStorage.setItem(
+          REFRESH_COOLDOWN_STORAGE_KEY,
+          String(nextCooldownUntil),
+        )
+      } catch {
+        // ignore storage errors
+      }
       setIsRefreshing(false)
     }
   }
@@ -554,13 +622,20 @@ function App() {
         onPageChange={(page) => navigateTo(page)}
         lastRefresh={lastRefresh}
         isRefreshing={isRefreshing}
+        refreshCooldownSeconds={refreshCooldownSeconds}
         onRefresh={handleRefresh}
         onOpenProfile={handleOpenProfile}
         onOpenTargets={handleOpenTargets}
         onOpenReset={handleOpenReset}
       />
       <main className="main-content">
-        {activePage === 'career' ? (
+        {activePage === 'dashboard' ? (
+          <Dashboard
+            jobs={jobs}
+            onOpenCareerTracker={() => navigateTo('career', 'applied')}
+            onAskAssistant={handleAskAssistant}
+          />
+        ) : activePage === 'career' ? (
           <CareerTracker
             activeTab={careerTab}
             onTabChange={(nextTab) => navigateTo('career', nextTab)}

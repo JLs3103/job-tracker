@@ -1,9 +1,10 @@
 import type { MouseEvent } from 'react'
 
-export type AppPage = 'jobs' | 'career' | 'cover-letter' | 'assistant'
+export type AppPage = 'dashboard' | 'jobs' | 'career' | 'cover-letter' | 'assistant'
 
 const navItems: Array<{ page: AppPage; label: string; href: string }> = [
-  { page: 'jobs', label: 'Lowongan IT', href: '/' },
+  { page: 'dashboard', label: 'Dashboard', href: '/' },
+  { page: 'jobs', label: 'Lowongan IT', href: '/jobs' },
   { page: 'career', label: 'Career Tracker', href: '/career/applied' },
   { page: 'cover-letter', label: 'Cover Letter', href: '/cover-letter' },
   { page: 'assistant', label: 'AI Assistant', href: '/assistant' },
@@ -14,6 +15,7 @@ interface HeaderProps {
   onPageChange: (page: AppPage) => void
   lastRefresh: string | null
   isRefreshing: boolean
+  refreshCooldownSeconds: number
   onRefresh: () => void
   onOpenProfile: () => void
   onOpenTargets: () => void
@@ -33,6 +35,7 @@ export function Header({
   onPageChange,
   lastRefresh,
   isRefreshing,
+  refreshCooldownSeconds,
   onRefresh,
   onOpenProfile,
   onOpenTargets,
@@ -41,6 +44,12 @@ export function Header({
   const refreshLabel = lastRefresh
     ? `Terakhir diperbarui ${dateFormatter.format(new Date(lastRefresh))}`
     : 'Belum pernah diperbarui'
+  const isRefreshDisabled = isRefreshing || refreshCooldownSeconds > 0
+  const refreshButtonText = isRefreshing
+    ? 'Memeriksa...'
+    : refreshCooldownSeconds > 0
+      ? `Refresh Loker (${refreshCooldownSeconds}s)`
+      : 'Refresh Loker'
 
   return (
     <header className="app-header">
@@ -51,7 +60,7 @@ export function Header({
           aria-label="Kerja IT, beranda"
           onClick={(event) => {
             event.preventDefault()
-            onPageChange('jobs')
+            onPageChange('dashboard')
           }}
         >
           <img
@@ -94,10 +103,10 @@ export function Header({
             className="button button-primary refresh-button"
             type="button"
             onClick={onRefresh}
-            disabled={isRefreshing}
+            disabled={isRefreshDisabled}
           >
             {isRefreshing && <span className="spinner" aria-hidden="true" />}
-            {isRefreshing ? 'Memeriksa...' : 'Refresh Loker'}
+            {refreshButtonText}
           </button>
         </div>
       </div>

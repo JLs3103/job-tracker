@@ -58,14 +58,25 @@ public sealed class JobFetcherService(
         DateTimeOffset? publishedSince = null,
         JobSource? source = null)
     {
+        using var concurrencyGate = new SemaphoreSlim(3, 3);
         var fetchTasks = SourceUrls
             .Where(pair => source is null || pair.Key == source)
-            .Select(pair =>
-                FetchSourceAsync(
-                    pair.Key,
-                    pair.Value,
-                    publishedSince,
-                    cancellationToken));
+            .Select(async pair =>
+            {
+                await concurrencyGate.WaitAsync(cancellationToken);
+                try
+                {
+                    return await FetchSourceAsync(
+                        pair.Key,
+                        pair.Value,
+                        publishedSince,
+                        cancellationToken);
+                }
+                finally
+                {
+                    concurrencyGate.Release();
+                }
+            });
         var results = await Task.WhenAll(fetchTasks);
         var failedSources = results
             .Where(result => result.Failure is not null)
@@ -103,40 +114,11 @@ public sealed class JobFetcherService(
         {
             while (currentUrl is not null && requestedUrls.Add(currentUrl))
             {
-                using var response = await httpClient.GetAsync(
-                    currentUrl,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken);
-                response.EnsureSuccessStatusCode();
-
-                if (!IsBloggerSource(source) && source != JobSource.OkeJobs)
+                var (pageArticles, bloggerNextUrl, totalPagesFromHeader) =
+                    await FetchPageWithRetryAsync(source, currentUrl, cancellationToken);
+                if (totalPagesFromHeader is not null)
                 {
-                    totalPages = ReadWordPressTotalPages(response);
-                }
-
-                await using var stream =
-                    await response.Content.ReadAsStreamAsync(cancellationToken);
-                IReadOnlyList<JobArticle> pageArticles;
-                string? bloggerNextUrl = null;
-                if (source == JobSource.OkeJobs)
-                {
-                    pageArticles = await ParseRssFeedAsync(
-                        stream,
-                        source,
-                        cancellationToken);
-                }
-                else
-                {
-                    using var document = await JsonDocument.ParseAsync(
-                        stream,
-                        cancellationToken: cancellationToken);
-                    pageArticles = IsBloggerSource(source)
-                        ? ParseBloggerFeed(document.RootElement, source)
-                        : ParseWordPressFeed(document.RootElement, source);
-                    if (IsBloggerSource(source))
-                    {
-                        bloggerNextUrl = ReadBloggerNextUrl(document.RootElement);
-                    }
+                    totalPages = totalPagesFromHeader;
                 }
 
                 var newPageArticles = pageArticles
@@ -208,6 +190,62 @@ public sealed class JobFetcherService(
                 source);
             return new SourceFetchResult(source, articles, exception);
         }
+    }
+
+    private async Task<(IReadOnlyList<JobArticle> Articles, string? BloggerNextUrl, int? TotalPages)>
+        FetchPageWithRetryAsync(
+            JobSource source,
+            string requestUrl,
+            CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                using var response = await httpClient.GetAsync(
+                    requestUrl,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken);
+                response.EnsureSuccessStatusCode();
+
+                int? totalPages = !IsBloggerSource(source) && source != JobSource.OkeJobs
+                    ? ReadWordPressTotalPages(response)
+                    : null;
+
+                await using var stream =
+                    await response.Content.ReadAsStreamAsync(cancellationToken);
+
+                if (source == JobSource.OkeJobs)
+                {
+                    var rssArticles = await ParseRssFeedAsync(
+                        stream,
+                        source,
+                        cancellationToken);
+                    return (rssArticles, null, totalPages);
+                }
+
+                using var document = await JsonDocument.ParseAsync(
+                    stream,
+                    cancellationToken: cancellationToken);
+                var jsonArticles = IsBloggerSource(source)
+                    ? ParseBloggerFeed(document.RootElement, source)
+                    : ParseWordPressFeed(document.RootElement, source);
+                var nextUrl = IsBloggerSource(source)
+                    ? ReadBloggerNextUrl(document.RootElement)
+                    : null;
+
+                return (jsonArticles, nextUrl, totalPages);
+            }
+            catch (Exception ex) when (
+                attempt == 0 &&
+                (ex is HttpRequestException || ex is IOException) &&
+                !cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(350, cancellationToken);
+            }
+        }
+
+        throw new InvalidOperationException("Unreachable retry state.");
     }
 
     private static async Task<IReadOnlyList<JobArticle>> ParseRssFeedAsync(

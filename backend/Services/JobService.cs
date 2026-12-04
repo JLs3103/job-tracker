@@ -141,9 +141,9 @@ public sealed class JobService(
             relevantArticles.Length,
             fetchResult.FailedSources.Count);
 
-        var targetFocusNames = requireItClassification
-            ? null
-            : selectedTargets.Select(item => item.Name).ToArray();
+        var targetFocusNames = await GetTargetFocusNamesAsync(
+            selectedTargets,
+            cancellationToken: default);
 
         var newJobs = new List<JobPosting>(relevantArticles.Length);
         foreach (var article in relevantArticles)
@@ -254,13 +254,15 @@ public sealed class JobService(
             throw new JobArticleUnavailableException();
         }
 
+        var targetFocusNames = await LoadTargetFocusNamesAsync(cancellationToken);
         var extraction = await aiExtractor.ExtractAsync(
             article,
-            cancellationToken);
-        if (!extraction.IsItJob)
+            cancellationToken,
+            targetFocusNames);
+        if (!extraction.IsItJob || string.IsNullOrWhiteSpace(extraction.JobTitle))
         {
             logger.LogInformation(
-                "AI classification marked existing job {JobId} as non-IT; keeping existing record unchanged.",
+                "AI classification marked existing job {JobId} as non-matching; keeping existing record unchanged.",
                 job.Id);
             return ToResponse(job);
         }
@@ -326,6 +328,33 @@ public sealed class JobService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(job);
+    }
+
+    private async Task<string[]?> LoadTargetFocusNamesAsync(
+        CancellationToken cancellationToken)
+    {
+        var selectedTargets = await dbContext.JobTargetPresets
+            .AsNoTracking()
+            .Where(item => item.IsSelected)
+            .ToListAsync(cancellationToken);
+
+        return await GetTargetFocusNamesAsync(selectedTargets, cancellationToken);
+    }
+
+    private static Task<string[]?> GetTargetFocusNamesAsync(
+        IReadOnlyList<JobTargetPreset> selectedTargets,
+        CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+        var requireItOnly = selectedTargets.Count == 0 ||
+            selectedTargets.All(item =>
+                string.Equals(item.Category, "IT & Tech", StringComparison.OrdinalIgnoreCase) &&
+                !item.IsCustom);
+
+        return Task.FromResult<string[]?>(
+            requireItOnly
+                ? null
+                : selectedTargets.Select(item => item.Name).ToArray());
     }
 
     public async Task<ResetJobsResponse> ResetAsync(
