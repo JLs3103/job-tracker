@@ -321,7 +321,18 @@ public sealed class JobService(
                     LastUpdated = now,
                     Status = "Applied",
                     Result = ApplicationResult.InProgress,
-                    SourceJobPostingId = job.Id
+                    SourceJobPostingId = job.Id,
+                    History =
+                    [
+                        new JobApplicationHistory
+                        {
+                            EventType = "Created",
+                            Status = "Applied",
+                            Result = ApplicationResult.InProgress,
+                            Note = "Ditandai Applied dari Lowongan IT",
+                            OccurredAt = now
+                        }
+                    ]
                 });
             }
         }

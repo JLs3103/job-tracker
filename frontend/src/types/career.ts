@@ -2,6 +2,22 @@ export const applicationResults = ['InProgress', 'Rejected', 'Accepted'] as cons
 
 export type ApplicationResult = (typeof applicationResults)[number]
 
+export type ApplicationHistoryEventType =
+  | 'Created'
+  | 'StageChanged'
+  | 'ResultChanged'
+  | 'FollowUp'
+
+export interface JobApplicationHistoryItem {
+  id: number
+  jobApplicationId: number
+  eventType: ApplicationHistoryEventType | string
+  status: string
+  result: ApplicationResult
+  note: string | null
+  occurredAt: string
+}
+
 export interface JobApplication {
   id: number
   company: string
@@ -13,6 +29,7 @@ export interface JobApplication {
   status: string
   result: ApplicationResult
   sourceJobPostingId: number | null
+  history?: JobApplicationHistoryItem[]
 }
 
 export interface CreateJobApplicationRequest {
@@ -71,4 +88,22 @@ export interface UpdateCareerSiteRequest {
   name?: string
   url?: string
   lastJobUpdated?: string | null
+}
+
+export type CareerRestoreMode = 'Merge' | 'Replace'
+
+export interface CareerBackupPayload {
+  version: number
+  exportedAt: string
+  profile: Record<string, unknown> | null
+  applications: JobApplication[]
+  onGoingJobs: OnGoingJob[]
+  careerSites: CareerSite[]
+}
+
+export interface CareerRestoreResponse {
+  applicationsRestored: number
+  onGoingRestored: number
+  careerSitesRestored: number
+  profileRestored: boolean
 }

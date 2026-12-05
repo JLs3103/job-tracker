@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace backend.Models;
 
@@ -28,6 +29,9 @@ public sealed record CareerChatRequest
 
     [MaxLength(30)]
     public string? Language { get; init; }
+
+    [JsonIgnore]
+    public IReadOnlyList<CoverLetterImage>? Images { get; init; }
 }
 
 public sealed record CareerChatResponse(
@@ -41,3 +45,36 @@ public sealed record AssistantContextOption(
     int Id,
     string Label,
     string Subtitle);
+
+public sealed record InterviewPrepRequest
+{
+    public int? JobPostingId { get; init; }
+
+    public int? JobApplicationId { get; init; }
+
+    public int? OnGoingJobId { get; init; }
+
+    [MaxLength(4000)]
+    public string? CustomJobDescription { get; init; }
+
+    [MaxLength(30)]
+    public string? Language { get; init; }
+
+    [JsonIgnore]
+    public IReadOnlyList<CoverLetterImage>? Images { get; init; }
+}
+
+public sealed record InterviewPrepQuestion(
+    string Category,
+    string Question,
+    string FocusTip,
+    string SampleOutline);
+
+public sealed record InterviewPrepResponse(
+    int FitScore,
+    string FitSummary,
+    IReadOnlyList<string> Strengths,
+    IReadOnlyList<string> Gaps,
+    IReadOnlyList<InterviewPrepQuestion> Questions,
+    string ProviderUsed,
+    string? ContextLabel);

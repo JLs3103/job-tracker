@@ -3,20 +3,38 @@ import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { sendCareerChat } from '../services/assistantApi'
+import {
+  generateInterviewPrep,
+  getAssistantContexts,
+  sendCareerChat,
+} from '../services/assistantApi'
 import type {
+  AssistantContextOption,
   AssistantContextRef,
   AssistantLanguage,
   CareerChatMessage,
+  InterviewPrepResponse,
 } from '../types/assistant'
 
 interface CareerAssistantProps {
   initialContext?: AssistantContextRef | null
 }
+
+interface AttachedImage {
+  id: string
+  file: File
+  previewUrl: string
+}
+
+const MAX_IMAGES = 5
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 const STARTER_PROMPTS_ID = [
   'Simulasikan interview HR & teknis untuk posisi ini (1 pertanyaan dulu).',
@@ -201,16 +219,52 @@ function MarkdownMessage({ content }: { content: string }) {
 }
 
 export function CareerAssistant({ initialContext }: CareerAssistantProps) {
+  const [assistantMode, setAssistantMode] = useState<'chat' | 'prep'>('chat')
   const [activeContext, setActiveContext] = useState<AssistantContextRef | null>(
     () => initialContext ?? null,
   )
+  const [contextOptions, setContextOptions] = useState<AssistantContextOption[]>([])
   const [language, setLanguage] = useState<AssistantLanguage>('Auto')
   const [includeTrackerSummary, setIncludeTrackerSummary] = useState(true)
   const [messages, setMessages] = useState<CareerChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [customJd, setCustomJd] = useState('')
+  const [isGeneratingPrep, setIsGeneratingPrep] = useState(false)
+  const [prepResult, setPrepResult] = useState<InterviewPrepResponse | null>(null)
+  const [prepError, setPrepError] = useState<string | null>(null)
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
+  const [isDraggingImage, setIsDraggingImage] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const attachedImagesRef = useRef<AttachedImage[]>([])
+
+  useEffect(() => {
+    attachedImagesRef.current = attachedImages
+  }, [attachedImages])
+
+  useEffect(() => {
+    return () => {
+      for (const item of attachedImagesRef.current) {
+        URL.revokeObjectURL(item.previewUrl)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    getAssistantContexts()
+      .then((items) => {
+        if (active) setContextOptions(items)
+      })
+      .catch(() => {
+        // ignore optional context dropdown failure
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (logRef.current) {
@@ -277,6 +331,150 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
     }
   }
 
+  const selectedContextKey = activeContext?.jobApplicationId
+    ? `application:${activeContext.jobApplicationId}`
+    : activeContext?.onGoingJobId
+      ? `ongoing:${activeContext.onGoingJobId}`
+      : activeContext?.jobPostingId
+        ? `posting:${activeContext.jobPostingId}`
+        : ''
+
+  const hasContextOption =
+    selectedContextKey !== '' &&
+    contextOptions.some((item) => item.key === selectedContextKey)
+
+  const handleSelectContextKey = (key: string) => {
+    if (!key) {
+      setActiveContext(null)
+      return
+    }
+    const found = contextOptions.find((item) => item.key === key)
+    if (!found) return
+    setActiveContext({
+      jobApplicationId: found.kind === 'application' ? found.id : undefined,
+      onGoingJobId: found.kind === 'ongoing' ? found.id : undefined,
+      jobPostingId: found.kind === 'posting' ? found.id : undefined,
+      label: found.label,
+    })
+  }
+
+  const addImageFiles = (files: File[]) => {
+    const validImages: AttachedImage[] = []
+    let skippedReason: string | null = null
+
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        skippedReason = 'Hanya file gambar (PNG/JPG/WEBP) yang didukung.'
+        continue
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        skippedReason = 'Ukuran setiap gambar maksimal 5 MB.'
+        continue
+      }
+      if (attachedImages.length + validImages.length >= MAX_IMAGES) {
+        skippedReason = `Maksimal ${MAX_IMAGES} gambar screenshot.`
+        break
+      }
+
+      const fileName =
+        file.name && file.name !== 'image.png'
+          ? file.name
+          : `screenshot-${Date.now()}-${validImages.length + 1}.png`
+      const normalizedFile = new File([file], fileName, { type: file.type })
+      validImages.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file: normalizedFile,
+        previewUrl: URL.createObjectURL(normalizedFile),
+      })
+    }
+
+    if (validImages.length > 0) {
+      setAttachedImages((prev) => [...prev, ...validImages])
+    }
+    if (skippedReason) {
+      setPrepError(skippedReason)
+    } else if (validImages.length > 0) {
+      setPrepError(null)
+    }
+  }
+
+  const removeImage = (id: string) => {
+    setAttachedImages((prev) => {
+      const target = prev.find((item) => item.id === id)
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl)
+      }
+      return prev.filter((item) => item.id !== id)
+    })
+  }
+
+  const handlePrepPaste = (event: ClipboardEvent<HTMLFormElement>) => {
+    const items = Array.from(event.clipboardData?.items ?? [])
+    const pastedImages = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null)
+
+    if (pastedImages.length > 0) {
+      event.preventDefault()
+      addImageFiles(pastedImages)
+    }
+  }
+
+  const handleImageSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (files.length > 0) {
+      addImageFiles(files)
+    }
+  }
+
+  const handleImageDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setIsDraggingImage(false)
+    if (isGeneratingPrep) return
+    const files = Array.from(event.dataTransfer.files ?? [])
+    if (files.length > 0) {
+      addImageFiles(files)
+    }
+  }
+
+  const handleGeneratePrep = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setIsGeneratingPrep(true)
+    setPrepError(null)
+    try {
+      const response = await generateInterviewPrep({
+        jobPostingId: activeContext?.jobPostingId,
+        jobApplicationId: activeContext?.jobApplicationId,
+        onGoingJobId: activeContext?.onGoingJobId,
+        customJobDescription: customJd.trim() || undefined,
+        language,
+        images: attachedImages.map((item) => item.file),
+      })
+      setPrepResult(response)
+    } catch (error: unknown) {
+      setPrepError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal membuat analisis Interview Prep.',
+      )
+    } finally {
+      setIsGeneratingPrep(false)
+    }
+  }
+
+  const handlePracticeInChat = (question: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: 'assistant',
+        content: `**Latihan Pertanyaan Interview:**\n\n${question}\n\nSilakan ketik jawaban Anda di bawah, nanti saya beri evaluasi dan saran perbaikannya.`,
+      },
+    ])
+    setAssistantMode('chat')
+  }
+
   return (
     <section className="assistant-workspace" aria-labelledby="assistant-title">
       <div className="page-intro">
@@ -303,28 +501,68 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
         )}
       </div>
 
+      <nav className="status-tabs" aria-label="Mode AI Assistant">
+        <button
+          type="button"
+          className={`status-tab${assistantMode === 'chat' ? ' is-active' : ''}`}
+          onClick={() => setAssistantMode('chat')}
+        >
+          <span>Chat Copilot</span>
+        </button>
+        <button
+          type="button"
+          className={`status-tab${assistantMode === 'prep' ? ' is-active' : ''}`}
+          onClick={() => setAssistantMode('prep')}
+        >
+          <span>Interview Prep &amp; CV Fit</span>
+        </button>
+      </nav>
+
       <div className="assistant-context-bar">
         <div className="search-field">
           <span className="field-label">Konteks Lowongan / Lamaran</span>
-          <div className="assistant-context-pill">
-            <span>{activeSubtitle}</span>
-            {activeContext && (
-              <button
-                type="button"
-                className="button button-quiet"
-                disabled={isSending}
-                onClick={() => setActiveContext(null)}
-              >
-                Kembali ke Umum
-              </button>
-            )}
-          </div>
+          {contextOptions.length > 0 ? (
+            <select
+              aria-label="Pilih target lowongan atau lamaran"
+              value={selectedContextKey}
+              disabled={isSending || isGeneratingPrep}
+              onChange={(e) => handleSelectContextKey(e.target.value)}
+            >
+              <option value="">
+                Umum (Profil CV + ringkasan Career Tracker Anda)
+              </option>
+              {activeContext && !hasContextOption && selectedContextKey && (
+                <option value={selectedContextKey}>
+                  {activeContext.label ?? selectedContextKey}
+                </option>
+              )}
+              {contextOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label} ({option.subtitle})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="assistant-context-pill">
+              <span>{activeSubtitle}</span>
+              {activeContext && (
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={isSending || isGeneratingPrep}
+                  onClick={() => setActiveContext(null)}
+                >
+                  Kembali ke Umum
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <label className="source-field">
           <span className="field-label">Bahasa Jawaban</span>
           <select
             value={language}
-            disabled={isSending}
+            disabled={isSending || isGeneratingPrep}
             onChange={(e) => setLanguage(e.target.value as AssistantLanguage)}
           >
             <option value="Auto">Auto (Ikuti pesan)</option>
@@ -332,18 +570,209 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
             <option value="English">English</option>
           </select>
         </label>
-        <label className="assistant-toggle">
-          <input
-            type="checkbox"
-            checked={includeTrackerSummary}
-            disabled={isSending}
-            onChange={(e) => setIncludeTrackerSummary(e.target.checked)}
-          />
-          <span>Sertakan statistik Job Applied</span>
-        </label>
+        {assistantMode === 'chat' && (
+          <label className="assistant-toggle">
+            <input
+              type="checkbox"
+              checked={includeTrackerSummary}
+              disabled={isSending}
+              onChange={(e) => setIncludeTrackerSummary(e.target.checked)}
+            />
+            <span>Sertakan statistik Job Applied</span>
+          </label>
+        )}
       </div>
 
-      <div className="assistant-chat-card">
+      {assistantMode === 'prep' ? (
+        <div className="assistant-prep-panel">
+          <form
+            className="dashboard-panel"
+            onSubmit={handleGeneratePrep}
+            onPaste={handlePrepPaste}
+          >
+            <label className="profile-field">
+              <span className="field-label">
+                Deskripsi Lowongan / Kualifikasi Tambahan{' '}
+                {attachedImages.length > 0
+                  ? '(Opsional jika pakai screenshot)'
+                  : '(Opsional)'}
+              </span>
+              <textarea
+                rows={3}
+                value={customJd}
+                disabled={isGeneratingPrep}
+                placeholder="Tempel kualifikasi atau job description di sini, atau Ctrl+V screenshot lowongan..."
+                onChange={(e) => setCustomJd(e.target.value)}
+              />
+            </label>
+
+            <div
+              className={`cv-upload-box jd-dropzone${
+                isDraggingImage ? ' is-dragging' : ''
+              }`}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (!isGeneratingPrep) setIsDraggingImage(true)
+              }}
+              onDragLeave={() => setIsDraggingImage(false)}
+              onDrop={handleImageDrop}
+            >
+              <div>
+                <span className="field-label">
+                  Lampiran Screenshot Job Description ({attachedImages.length}/
+                  {MAX_IMAGES})
+                </span>
+                <p className="cv-upload-hint">
+                  Tekan Ctrl+V langsung setelah screenshot, tarik &amp; lepas
+                  gambar ke sini, atau pilih file (PNG/JPG/WEBP, maks. 5
+                  MB/file).
+                </p>
+              </div>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                className="visually-hidden"
+                onChange={handleImageSelect}
+                disabled={
+                  isGeneratingPrep || attachedImages.length >= MAX_IMAGES
+                }
+              />
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={
+                  isGeneratingPrep || attachedImages.length >= MAX_IMAGES
+                }
+              >
+                Pilih Gambar
+              </button>
+            </div>
+
+            {attachedImages.length > 0 && (
+              <div className="jd-image-list">
+                {attachedImages.map((item) => (
+                  <div className="jd-image-chip" key={item.id}>
+                    <img src={item.previewUrl} alt={item.file.name} />
+                    <div className="jd-image-meta">
+                      <span>{item.file.name}</span>
+                      <button
+                        type="button"
+                        className="button button-quiet"
+                        aria-label={`Hapus ${item.file.name}`}
+                        disabled={isGeneratingPrep}
+                        onClick={() => removeImage(item.id)}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {prepError && (
+              <p className="assistant-error" role="alert">
+                {prepError}
+              </p>
+            )}
+            <div className="career-form-actions">
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={isGeneratingPrep}
+              >
+                {isGeneratingPrep
+                  ? 'Menganalisis CV & Menyiapkan Soal...'
+                  : 'Analisis CV & Buat Soal Interview'}
+              </button>
+            </div>
+          </form>
+
+          {prepResult && (
+            <div className="assistant-prep-results">
+              <section className="dashboard-panel">
+                <div className="assistant-fit-header">
+                  <div>
+                    <span className="dashboard-kpi-label">
+                      Skor Kecocokan CV ({prepResult.providerUsed})
+                    </span>
+                    <h2 className="assistant-fit-score">
+                      {prepResult.fitScore}/100
+                    </h2>
+                  </div>
+                  {prepResult.contextLabel && (
+                    <span className="source-label">
+                      {prepResult.contextLabel}
+                    </span>
+                  )}
+                </div>
+                <div className="dashboard-bar-track">
+                  <div
+                    className="dashboard-bar-fill"
+                    style={{ width: `${prepResult.fitScore}%` }}
+                  />
+                </div>
+                <p className="dashboard-empty-note">{prepResult.fitSummary}</p>
+
+                <div className="assistant-fit-columns">
+                  <div className="assistant-fit-box">
+                    <h3>Kekuatan CV</h3>
+                    <ul>
+                      {prepResult.strengths.map((item, idx) => (
+                        <li key={`str-${idx}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="assistant-fit-box is-gap">
+                    <h3>Area Perlu Disiapkan (Gap)</h3>
+                    <ul>
+                      {prepResult.gaps.map((item, idx) => (
+                        <li key={`gap-${idx}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </section>
+
+              <section className="dashboard-panel">
+                <h2>Pertanyaan Latihan Interview</h2>
+                <div className="assistant-prep-questions">
+                  {prepResult.questions.map((q, idx) => (
+                    <article className="assistant-prep-qcard" key={`q-${idx}`}>
+                      <div className="assistant-prep-qhead">
+                        <span className="source-label">{q.category}</span>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => handlePracticeInChat(q.question)}
+                        >
+                          Latihan Jawab di Chat
+                        </button>
+                      </div>
+                      <p className="assistant-prep-question">{q.question}</p>
+                      {q.focusTip && (
+                        <p className="dashboard-empty-note">
+                          <strong>Fokus penilai:</strong> {q.focusTip}
+                        </p>
+                      )}
+                      {q.sampleOutline && (
+                        <details className="assistant-prep-outline">
+                          <summary>Lihat kerangka jawaban</summary>
+                          <p>{q.sampleOutline}</p>
+                        </details>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="assistant-chat-card">
         <div className="assistant-chat-log" ref={logRef} aria-live="polite">
           {messages.length === 0 ? (
             <div className="assistant-empty">
@@ -421,7 +850,8 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
             {isSending ? 'Mengirim...' : 'Kirim'}
           </button>
         </form>
-      </div>
+        </div>
+      )}
     </section>
   )
 }

@@ -532,6 +532,20 @@ public sealed class JobIngestionRelevanceTests
                 "Stub assistant reply.",
                 "Stub",
                 contextLabel));
+
+        public Task<InterviewPrepResponse> GenerateInterviewPrepAsync(
+            InterviewPrepRequest request,
+            string contextBlock,
+            string? contextLabel,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new InterviewPrepResponse(
+                80,
+                "Stub fit summary.",
+                ["C#"],
+                ["None"],
+                [new InterviewPrepQuestion("HR", "Why this role?", "Tip", "Outline")],
+                "Stub",
+                contextLabel));
     }
 
     [Fact]

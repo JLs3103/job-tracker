@@ -1403,4 +1403,285 @@ public sealed class AiExtractorService(
         [property: JsonPropertyName("expectedSalary")] string? ExpectedSalary,
         [property: JsonPropertyName("expectedSalaryRange")] string? ExpectedSalaryRange,
         [property: JsonPropertyName("salaryJustification")] string? SalaryJustification);
+
+    public async Task<InterviewPrepResponse> GenerateInterviewPrepAsync(
+        InterviewPrepRequest request,
+        string contextBlock,
+        string? contextLabel,
+        CancellationToken cancellationToken)
+    {
+        var profileDoc = await LoadCoverLetterProfileAsync(cancellationToken);
+        var languageRule = string.Equals(request.Language, "English", StringComparison.OrdinalIgnoreCase)
+            ? "Write all JSON string values strictly in English."
+            : "Write all JSON string values strictly in Indonesian.";
+
+        var customJd = string.IsNullOrWhiteSpace(request.CustomJobDescription)
+            ? string.Empty
+            : $"\n## ADDITIONAL JOB DESCRIPTION / NOTES\n{request.CustomJobDescription.Trim()}\n";
+
+        var systemPrompt = $$"""
+            You are an expert Technical Recruiter and Interview Coach.
+            {{languageRule}}
+            Analyze the candidate's Verified Candidate Profile against the Focused Job Context below.
+            Never invent fake work experience, certifications, or metrics.
+            Return ONLY valid raw JSON (no markdown fences, no commentary) matching this exact schema:
+            {
+              "fitScore": 0-100 integer,
+              "fitSummary": "2-3 sentences explaining the overall CV match",
+              "strengths": ["3-5 concise bullet points of matching skills/experience"],
+              "gaps": ["2-4 honest gaps or areas to prepare"],
+              "questions": [
+                {
+                  "category": "HR" | "Teknis" | "Studi Kasus",
+                  "question": "realistic interview question tailored to this role and CV",
+                  "focusTip": "short tip on what the interviewer is looking for",
+                  "sampleOutline": "concise 2-3 sentence answer outline grounded in the candidate profile"
+                }
+              ]
+            }
+            Generate 5-6 questions covering HR, Teknis, and Studi Kasus.
+
+            {{profileDoc}}
+
+            {{contextBlock}}
+            {{customJd}}
+            """;
+
+        const string userPrompt = "Read any attached job description screenshots and generate the CV fit analysis and tailored interview prep JSON now.";
+
+        var apiKey = options.Value.GeminiApiKey;
+        var hasApiKey = !string.IsNullOrWhiteSpace(apiKey);
+        if (hasApiKey)
+        {
+            var geminiReply = await TryInterviewPrepWithGeminiAsync(
+                systemPrompt,
+                userPrompt,
+                request.Images,
+                apiKey!,
+                cancellationToken);
+            if (!string.IsNullOrWhiteSpace(geminiReply) &&
+                TryParseInterviewPrep(geminiReply, "Gemini", contextLabel, out var parsedGemini))
+            {
+                return parsedGemini;
+            }
+        }
+
+        var ollamaReply = await TryInterviewPrepWithOllamaAsync(
+            systemPrompt,
+            userPrompt,
+            request.Images,
+            cancellationToken);
+        if (!string.IsNullOrWhiteSpace(ollamaReply) &&
+            TryParseInterviewPrep(ollamaReply, "Ollama", contextLabel, out var parsedOllama))
+        {
+            return parsedOllama;
+        }
+
+        var errorMsg = !hasApiKey
+            ? $"AI Interview Prep gagal: Gemini API key belum dikonfigurasi dan Ollama lokal ({options.Value.OllamaModel}) tidak dapat dihubungi di {options.Value.OllamaBaseUrl}."
+            : $"AI Interview Prep gagal: permintaan ke Gemini ({options.Value.GeminiModel}) dan fallback Ollama ({options.Value.OllamaModel}) tidak menghasilkan respons valid.";
+
+        throw new AiExtractionUnavailableException(errorMsg);
+    }
+
+    private async Task<string?> TryInterviewPrepWithGeminiAsync(
+        string systemPrompt,
+        string userPrompt,
+        IReadOnlyList<CoverLetterImage>? images,
+        string apiKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(options.Value.GeminiModel)}:generateContent");
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+
+            var parts = new List<object> { new { text = userPrompt } };
+            if (images is { Count: > 0 })
+            {
+                foreach (var image in images)
+                {
+                    parts.Add(new
+                    {
+                        inlineData = new
+                        {
+                            mimeType = image.MimeType,
+                            data = Convert.ToBase64String(image.Data)
+                        }
+                    });
+                }
+            }
+
+            request.Content = JsonContent.Create(new
+            {
+                systemInstruction = new
+                {
+                    parts = new[] { new { text = systemPrompt } }
+                },
+                contents = new[]
+                {
+                    new
+                    {
+                        role = "user",
+                        parts = parts.ToArray()
+                    }
+                }
+            });
+
+            var httpClient = httpClientFactory.CreateClient(GeminiClientName);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            return ReadGeneratedText(responseBody);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or JsonException or InvalidOperationException ||
+            (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(exception, "Gemini interview prep failed; falling back to Ollama.");
+            return null;
+        }
+    }
+
+    private async Task<string?> TryInterviewPrepWithOllamaAsync(
+        string systemPrompt,
+        string userPrompt,
+        IReadOnlyList<CoverLetterImage>? images,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var baseUrl = options.Value.OllamaBaseUrl.TrimEnd('/');
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{baseUrl}/api/chat");
+
+            var encodedImages = images?
+                .Select(img => Convert.ToBase64String(img.Data))
+                .ToArray();
+            object userMessage = encodedImages is { Length: > 0 }
+                ? new { role = "user", content = userPrompt, images = encodedImages }
+                : new { role = "user", content = userPrompt };
+
+            request.Content = JsonContent.Create(new
+            {
+                model = options.Value.OllamaModel,
+                messages = new object[]
+                {
+                    new { role = "system", content = systemPrompt },
+                    userMessage
+                },
+                stream = false,
+                think = false
+            });
+
+            var httpClient = httpClientFactory.CreateClient(OllamaClientName);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            return ReadOllamaGeneratedText(responseBody);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or JsonException or InvalidOperationException ||
+            (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(exception, "Ollama interview prep failed.");
+            return null;
+        }
+    }
+
+    private static bool TryParseInterviewPrep(
+        string raw,
+        string providerUsed,
+        string? contextLabel,
+        out InterviewPrepResponse result)
+    {
+        result = null!;
+        try
+        {
+            var trimmed = raw.Trim();
+            var start = trimmed.IndexOf('{');
+            var end = trimmed.LastIndexOf('}');
+            if (start < 0 || end <= start)
+            {
+                return false;
+            }
+
+            var json = trimmed[start..(end + 1)];
+            var dto = JsonSerializer.Deserialize<AiInterviewPrepDto>(json, ResponseJsonOptions);
+            if (dto is null)
+            {
+                return false;
+            }
+
+            var fitScore = Math.Clamp(dto.FitScore, 0, 100);
+            var fitSummary = string.IsNullOrWhiteSpace(dto.FitSummary)
+                ? "Analisis kecocokan CV selesai."
+                : dto.FitSummary.Trim();
+            var strengths = (dto.Strengths ?? [])
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item.Trim())
+                .ToArray();
+            var gaps = (dto.Gaps ?? [])
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item.Trim())
+                .ToArray();
+            var questions = (dto.Questions ?? [])
+                .Where(item => !string.IsNullOrWhiteSpace(item.Question))
+                .Select(item => new InterviewPrepQuestion(
+                    string.IsNullOrWhiteSpace(item.Category) ? "Umum" : item.Category.Trim(),
+                    item.Question!.Trim(),
+                    item.FocusTip?.Trim() ?? string.Empty,
+                    item.SampleOutline?.Trim() ?? string.Empty))
+                .ToArray();
+
+            if (questions.Length == 0)
+            {
+                return false;
+            }
+
+            result = new InterviewPrepResponse(
+                fitScore,
+                fitSummary,
+                strengths,
+                gaps,
+                questions,
+                providerUsed,
+                contextLabel);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private sealed record AiInterviewPrepDto(
+        [property: JsonPropertyName("fitScore")] int FitScore,
+        [property: JsonPropertyName("fitSummary")] string? FitSummary,
+        [property: JsonPropertyName("strengths")] string[]? Strengths,
+        [property: JsonPropertyName("gaps")] string[]? Gaps,
+        [property: JsonPropertyName("questions")] AiInterviewPrepQuestionDto[]? Questions);
+
+    private sealed record AiInterviewPrepQuestionDto(
+        [property: JsonPropertyName("category")] string? Category,
+        [property: JsonPropertyName("question")] string? Question,
+        [property: JsonPropertyName("focusTip")] string? FocusTip,
+        [property: JsonPropertyName("sampleOutline")] string? SampleOutline);
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using backend.Data;
 using backend.Models;
 using Microsoft.EntityFrameworkCore;
@@ -6,14 +8,18 @@ namespace backend.Services;
 
 public sealed class CareerTrackerService(
     AppDbContext dbContext,
-    TimeProvider timeProvider) : ICareerTrackerService
+    TimeProvider timeProvider,
+    IProfileService? profileService = null) : ICareerTrackerService
 {
     public async Task<IReadOnlyList<JobApplicationResponse>> GetApplicationsAsync(
         ApplicationResult? result,
         string? search,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.JobApplications.AsNoTracking();
+        var query = dbContext.JobApplications
+            .AsNoTracking()
+            .Include(item => item.History)
+            .AsQueryable();
         if (result is not null)
         {
             query = query.Where(item => item.Result == result.Value);
@@ -63,6 +69,14 @@ public sealed class CareerTrackerService(
         };
 
         dbContext.JobApplications.Add(entity);
+        entity.History.Add(new JobApplicationHistory
+        {
+            EventType = "Created",
+            Status = entity.Status,
+            Result = entity.Result,
+            Note = "Lamaran dicatat",
+            OccurredAt = appliedDate
+        });
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(entity);
     }
@@ -73,6 +87,7 @@ public sealed class CareerTrackerService(
         CancellationToken cancellationToken)
     {
         var entity = await dbContext.JobApplications
+            .Include(item => item.History)
             .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException($"Job application with ID {id} was not found.");
 
@@ -87,19 +102,22 @@ public sealed class CareerTrackerService(
         if (request.AppliedDate is not null)
             entity.AppliedDate = request.AppliedDate.Value;
 
-        var changedProgress = false;
+        var changedStatus = false;
         if (!string.IsNullOrWhiteSpace(request.Status) &&
             !entity.Status.Equals(request.Status.Trim(), StringComparison.Ordinal))
         {
             entity.Status = request.Status.Trim();
-            changedProgress = true;
+            changedStatus = true;
         }
 
+        var changedResult = false;
         if (request.Result is not null && entity.Result != request.Result.Value)
         {
             entity.Result = request.Result.Value;
-            changedProgress = true;
+            changedResult = true;
         }
+
+        var changedProgress = changedStatus || changedResult;
 
         if (request.LastUpdated is not null)
         {
@@ -109,6 +127,55 @@ public sealed class CareerTrackerService(
         {
             entity.LastUpdated = timeProvider.GetUtcNow();
         }
+
+        if (changedStatus)
+        {
+            entity.History.Add(new JobApplicationHistory
+            {
+                EventType = "StageChanged",
+                Status = entity.Status,
+                Result = entity.Result,
+                Note = $"Status diperbarui ke {entity.Status}",
+                OccurredAt = entity.LastUpdated
+            });
+        }
+
+        if (changedResult)
+        {
+            entity.History.Add(new JobApplicationHistory
+            {
+                EventType = "ResultChanged",
+                Status = entity.Status,
+                Result = entity.Result,
+                Note = $"Hasil diperbarui ke {entity.Result}",
+                OccurredAt = entity.LastUpdated
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToResponse(entity);
+    }
+
+    public async Task<JobApplicationResponse> RecordFollowUpAsync(
+        int id,
+        RecordFollowUpRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var entity = await dbContext.JobApplications
+            .Include(item => item.History)
+            .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
+            ?? throw new KeyNotFoundException($"Job application with ID {id} was not found.");
+
+        var now = timeProvider.GetUtcNow();
+        entity.LastUpdated = now;
+        entity.History.Add(new JobApplicationHistory
+        {
+            EventType = "FollowUp",
+            Status = entity.Status,
+            Result = entity.Result,
+            Note = NormalizeOptional(request?.Note) ?? "Follow-up dikirim",
+            OccurredAt = now
+        });
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(entity);
@@ -214,6 +281,14 @@ public sealed class CareerTrackerService(
         };
 
         dbContext.JobApplications.Add(application);
+        application.History.Add(new JobApplicationHistory
+        {
+            EventType = "Created",
+            Status = application.Status,
+            Result = application.Result,
+            Note = "Dipindahkan dari On Going",
+            OccurredAt = now
+        });
         dbContext.OnGoingJobs.Remove(item);
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(application);
@@ -400,7 +475,19 @@ public sealed class CareerTrackerService(
         item.LastUpdated,
         item.Status,
         item.Result,
-        item.SourceJobPostingId);
+        item.SourceJobPostingId,
+        item.History
+            .OrderByDescending(entry => entry.OccurredAt)
+            .ThenByDescending(entry => entry.Id)
+            .Select(entry => new JobApplicationHistoryResponse(
+                entry.Id,
+                entry.JobApplicationId,
+                entry.EventType,
+                entry.Status,
+                entry.Result,
+                entry.Note,
+                entry.OccurredAt))
+            .ToArray());
 
     private static OnGoingJobResponse ToResponse(OnGoingJob item) => new(
         item.Id,
@@ -416,4 +503,217 @@ public sealed class CareerTrackerService(
         item.Url,
         item.LastJobUpdated,
         item.LastCheckedAt);
+
+    public async Task<CareerBackupPayload> ExportBackupAsync(
+        CancellationToken cancellationToken)
+    {
+        var applications = await GetApplicationsAsync(null, null, cancellationToken);
+        var onGoingJobs = await GetOnGoingAsync(null, cancellationToken);
+        var careerSites = await GetCareerSitesAsync(cancellationToken);
+        var profile = profileService is not null
+            ? await profileService.GetProfileAsync(cancellationToken)
+            : null;
+
+        return new CareerBackupPayload(
+            1,
+            timeProvider.GetUtcNow(),
+            profile,
+            applications,
+            onGoingJobs,
+            careerSites);
+    }
+
+    public async Task<CareerRestoreResponse> RestoreBackupAsync(
+        CareerRestoreRequest request,
+        CancellationToken cancellationToken)
+    {
+        var backup = request.Backup ?? throw new ArgumentException("Backup payload is required.");
+        var isReplace = string.Equals(request.Mode?.Trim(), "Replace", StringComparison.OrdinalIgnoreCase);
+
+        if (isReplace)
+        {
+            dbContext.JobApplications.RemoveRange(await dbContext.JobApplications.ToListAsync(cancellationToken));
+            dbContext.OnGoingJobs.RemoveRange(await dbContext.OnGoingJobs.ToListAsync(cancellationToken));
+            dbContext.CareerSites.RemoveRange(await dbContext.CareerSites.ToListAsync(cancellationToken));
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        var existingApplications = await dbContext.JobApplications
+            .AsNoTracking()
+            .Select(item => new { item.Company, item.JobTitle, item.AppliedDate })
+            .ToListAsync(cancellationToken);
+        var existingAppKeys = new HashSet<string>(
+            existingApplications.Select(item =>
+                $"{item.Company.Trim().ToLowerInvariant()}|{item.JobTitle.Trim().ToLowerInvariant()}|{item.AppliedDate.ToUnixTimeMilliseconds()}"),
+            StringComparer.Ordinal);
+
+        var applicationsRestored = 0;
+        foreach (var app in backup.Applications ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(app.Company) || string.IsNullOrWhiteSpace(app.JobTitle))
+                continue;
+
+            var key = $"{app.Company.Trim().ToLowerInvariant()}|{app.JobTitle.Trim().ToLowerInvariant()}|{app.AppliedDate.ToUnixTimeMilliseconds()}";
+            if (!isReplace && !existingAppKeys.Add(key))
+                continue;
+
+            var entity = new JobApplication
+            {
+                Company = app.Company.Trim(),
+                JobTitle = app.JobTitle.Trim(),
+                AppliedVia = string.IsNullOrWhiteSpace(app.AppliedVia) ? "Career Site" : app.AppliedVia.Trim(),
+                AppliedLink = NormalizeOptional(app.AppliedLink),
+                AppliedDate = app.AppliedDate,
+                LastUpdated = app.LastUpdated,
+                Status = string.IsNullOrWhiteSpace(app.Status) ? "Applied" : app.Status.Trim(),
+                Result = app.Result,
+                SourceJobPostingId = app.SourceJobPostingId
+            };
+
+            var historyEntries = app.History ?? [];
+            if (historyEntries.Count > 0)
+            {
+                foreach (var entry in historyEntries)
+                {
+                    entity.History.Add(new JobApplicationHistory
+                    {
+                        EventType = string.IsNullOrWhiteSpace(entry.EventType) ? "Created" : entry.EventType.Trim(),
+                        Status = string.IsNullOrWhiteSpace(entry.Status) ? entity.Status : entry.Status.Trim(),
+                        Result = entry.Result,
+                        Note = NormalizeOptional(entry.Note),
+                        OccurredAt = entry.OccurredAt
+                    });
+                }
+            }
+            else
+            {
+                entity.History.Add(new JobApplicationHistory
+                {
+                    EventType = "Created",
+                    Status = entity.Status,
+                    Result = entity.Result,
+                    Note = "Dipulihkan dari backup",
+                    OccurredAt = entity.AppliedDate
+                });
+            }
+
+            dbContext.JobApplications.Add(entity);
+            applicationsRestored++;
+        }
+
+        var existingOnGoing = await dbContext.OnGoingJobs
+            .AsNoTracking()
+            .Select(item => new { item.JobTitle, item.Link })
+            .ToListAsync(cancellationToken);
+        var existingOnGoingKeys = new HashSet<string>(
+            existingOnGoing.Select(item =>
+                $"{item.JobTitle.Trim().ToLowerInvariant()}|{item.Link.Trim().ToLowerInvariant()}"),
+            StringComparer.Ordinal);
+
+        var onGoingRestored = 0;
+        foreach (var og in backup.OnGoingJobs ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(og.Company) || string.IsNullOrWhiteSpace(og.JobTitle) || string.IsNullOrWhiteSpace(og.Link))
+                continue;
+
+            var key = $"{og.JobTitle.Trim().ToLowerInvariant()}|{og.Link.Trim().ToLowerInvariant()}";
+            if (!isReplace && !existingOnGoingKeys.Add(key))
+                continue;
+
+            dbContext.OnGoingJobs.Add(new OnGoingJob
+            {
+                Company = og.Company.Trim(),
+                JobTitle = og.JobTitle.Trim(),
+                Link = og.Link.Trim(),
+                Notes = NormalizeOptional(og.Notes),
+                CreatedAt = og.CreatedAt
+            });
+            onGoingRestored++;
+        }
+
+        var existingSites = await dbContext.CareerSites
+            .AsNoTracking()
+            .Select(item => new { item.Url, item.SortOrder })
+            .ToListAsync(cancellationToken);
+        var existingSiteUrls = new HashSet<string>(
+            existingSites.Select(item => item.Url.Trim().ToLowerInvariant()),
+            StringComparer.Ordinal);
+        var nextSortOrder = (existingSites.Count > 0 ? existingSites.Max(item => item.SortOrder) : 0) + 1;
+
+        var careerSitesRestored = 0;
+        foreach (var site in backup.CareerSites ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(site.Name) || string.IsNullOrWhiteSpace(site.Url))
+                continue;
+
+            var urlKey = site.Url.Trim().ToLowerInvariant();
+            if (!isReplace && !existingSiteUrls.Add(urlKey))
+                continue;
+
+            dbContext.CareerSites.Add(new CareerSite
+            {
+                Name = site.Name.Trim(),
+                Url = site.Url.Trim(),
+                LastJobUpdated = NormalizeOptional(site.LastJobUpdated),
+                LastCheckedAt = site.LastCheckedAt,
+                SortOrder = nextSortOrder++
+            });
+            careerSitesRestored++;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var profileRestored = false;
+        if (profileService is not null && backup.Profile is not null)
+        {
+            await profileService.UpdateProfileAsync(backup.Profile, cancellationToken);
+            profileRestored = true;
+        }
+
+        return new CareerRestoreResponse(
+            applicationsRestored,
+            onGoingRestored,
+            careerSitesRestored,
+            profileRestored);
+    }
+
+    public async Task<byte[]> ExportApplicationsXlsxAsync(
+        CancellationToken cancellationToken)
+    {
+        var items = await GetApplicationsAsync(null, null, cancellationToken);
+        return CareerExcelExporter.BuildApplicationsWorkbook(items);
+    }
+
+    public async Task<string> ExportApplicationsCsvAsync(
+        CancellationToken cancellationToken)
+    {
+        var items = await GetApplicationsAsync(null, null, cancellationToken);
+        var sb = new StringBuilder();
+        sb.AppendLine("ID,Company,JobTitle,AppliedVia,AppliedLink,AppliedDate,LastUpdated,Status,Result");
+
+        foreach (var item in items)
+        {
+            sb.Append(item.Id.ToString(CultureInfo.InvariantCulture)).Append(',')
+              .Append(EscapeCsv(item.Company)).Append(',')
+              .Append(EscapeCsv(item.JobTitle)).Append(',')
+              .Append(EscapeCsv(item.AppliedVia)).Append(',')
+              .Append(EscapeCsv(item.AppliedLink ?? string.Empty)).Append(',')
+              .Append(EscapeCsv(item.AppliedDate.ToString("O", CultureInfo.InvariantCulture))).Append(',')
+              .Append(EscapeCsv(item.LastUpdated.ToString("O", CultureInfo.InvariantCulture))).Append(',')
+              .Append(EscapeCsv(item.Status)).Append(',')
+              .Append(EscapeCsv(item.Result.ToString()))
+              .AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static string EscapeCsv(string value)
+    {
+        if (value.Contains('"') || value.Contains(',') || value.Contains('\n') || value.Contains('\r'))
+        {
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        }
+        return value;
+    }
 }

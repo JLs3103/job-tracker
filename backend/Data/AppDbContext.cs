@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<JobApplication> JobApplications => Set<JobApplication>();
 
+    public DbSet<JobApplicationHistory> JobApplicationHistories => Set<JobApplicationHistory>();
+
     public DbSet<OnGoingJob> OnGoingJobs => Set<OnGoingJob>();
 
     public DbSet<CareerSite> CareerSites => Set<CareerSite>();
@@ -74,6 +76,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         application.Property(item => item.Result).HasConversion<string>().IsRequired();
         ConfigureUnixTimestamp(application.Property(item => item.AppliedDate));
         ConfigureUnixTimestamp(application.Property(item => item.LastUpdated));
+
+        var applicationHistory = modelBuilder.Entity<JobApplicationHistory>();
+        applicationHistory.HasKey(item => item.Id);
+        applicationHistory.HasIndex(item => new { item.JobApplicationId, item.OccurredAt });
+        applicationHistory.Property(item => item.EventType).HasMaxLength(40).IsRequired();
+        applicationHistory.Property(item => item.Status).HasMaxLength(120).IsRequired();
+        applicationHistory.Property(item => item.Result).HasConversion<string>().IsRequired();
+        applicationHistory.Property(item => item.Note).HasMaxLength(500);
+        ConfigureUnixTimestamp(applicationHistory.Property(item => item.OccurredAt));
+        applicationHistory
+            .HasOne(item => item.JobApplication)
+            .WithMany(app => app.History)
+            .HasForeignKey(item => item.JobApplicationId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         var onGoing = modelBuilder.Entity<OnGoingJob>();
         onGoing.HasKey(item => item.Id);

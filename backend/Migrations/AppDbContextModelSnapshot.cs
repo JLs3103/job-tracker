@@ -99,6 +99,43 @@ namespace backend.Migrations
                     b.ToTable("JobApplications");
                 });
 
+            modelBuilder.Entity("backend.Models.JobApplicationHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("JobApplicationId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("OccurredAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobApplicationId", "OccurredAt");
+
+                    b.ToTable("JobApplicationHistories");
+                });
+
             modelBuilder.Entity("backend.Models.JobMajorPreset", b =>
                 {
                     b.Property<int>("Id")
@@ -292,6 +329,22 @@ namespace backend.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.ToTable("OnGoingJobs");
+                });
+
+            modelBuilder.Entity("backend.Models.JobApplicationHistory", b =>
+                {
+                    b.HasOne("backend.Models.JobApplication", "JobApplication")
+                        .WithMany("History")
+                        .HasForeignKey("JobApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("JobApplication");
+                });
+
+            modelBuilder.Entity("backend.Models.JobApplication", b =>
+                {
+                    b.Navigation("History");
                 });
 #pragma warning restore 612, 618
         }

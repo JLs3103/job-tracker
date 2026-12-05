@@ -36,3 +36,29 @@ export interface CareerChatResponse {
   providerUsed: string
   contextLabel: string | null
 }
+
+export interface InterviewPrepRequest {
+  jobPostingId?: number
+  jobApplicationId?: number
+  onGoingJobId?: number
+  customJobDescription?: string
+  language?: AssistantLanguage
+  images?: File[]
+}
+
+export interface InterviewPrepQuestion {
+  category: string
+  question: string
+  focusTip: string
+  sampleOutline: string
+}
+
+export interface InterviewPrepResponse {
+  fitScore: number
+  fitSummary: string
+  strengths: string[]
+  gaps: string[]
+  questions: InterviewPrepQuestion[]
+  providerUsed: string
+  contextLabel: string | null
+}

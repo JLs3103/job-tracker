@@ -2,6 +2,8 @@ import type {
   AssistantContextOption,
   CareerChatRequest,
   CareerChatResponse,
+  InterviewPrepRequest,
+  InterviewPrepResponse,
 } from '../types/assistant'
 import { isMockApi } from './jobApi'
 
@@ -49,4 +51,58 @@ export async function sendCareerChat(
     body: JSON.stringify(request),
   })
   return readAssistantResponse<CareerChatResponse>(response)
+}
+
+export async function generateInterviewPrep(
+  request: InterviewPrepRequest,
+): Promise<InterviewPrepResponse> {
+  if (isMockApi) {
+    return {
+      fitScore: 78,
+      fitSummary:
+        'Mode demo aktif. Profil Anda cukup relevan dengan posisi yang dipilih.',
+      strengths: [
+        'Pengalaman pengembangan full-stack web sesuai kebutuhan posisi.',
+      ],
+      gaps: ['Siapkan contoh metrik dampak proyek yang pernah dikerjakan.'],
+      questions: [
+        {
+          category: 'HR',
+          question:
+            'Ceritakan pengalaman proyek teknis paling menantang yang pernah Anda kerjakan.',
+          focusTip: 'Gunakan metode STAR (Situation, Task, Action, Result).',
+          sampleOutline:
+            'Jelaskan konteks proyek, peran Anda, solusi teknis yang diambil, dan hasil akhirnya.',
+        },
+      ],
+      providerUsed: 'Mock',
+      contextLabel: 'Demo',
+    }
+  }
+
+  const formData = new FormData()
+  if (request.jobPostingId !== undefined) {
+    formData.append('jobPostingId', String(request.jobPostingId))
+  }
+  if (request.jobApplicationId !== undefined) {
+    formData.append('jobApplicationId', String(request.jobApplicationId))
+  }
+  if (request.onGoingJobId !== undefined) {
+    formData.append('onGoingJobId', String(request.onGoingJobId))
+  }
+  if (request.customJobDescription?.trim()) {
+    formData.append('customJobDescription', request.customJobDescription.trim())
+  }
+  if (request.language) {
+    formData.append('language', request.language)
+  }
+  for (const file of request.images ?? []) {
+    formData.append('images', file)
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/assistant/interview-prep`, {
+    method: 'POST',
+    body: formData,
+  })
+  return readAssistantResponse<InterviewPrepResponse>(response)
 }

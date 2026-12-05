@@ -28,4 +28,6 @@ public sealed class JobApplication
     public ApplicationResult Result { get; set; } = ApplicationResult.InProgress;
 
     public int? SourceJobPostingId { get; set; }
+
+    public ICollection<JobApplicationHistory> History { get; set; } = [];
 }

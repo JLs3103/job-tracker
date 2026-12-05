@@ -1,5 +1,8 @@
 import type {
   ApplicationResult,
+  CareerBackupPayload,
+  CareerRestoreMode,
+  CareerRestoreResponse,
   CareerSite,
   CreateCareerSiteRequest,
   CreateJobApplicationRequest,
@@ -64,17 +67,31 @@ export async function createApplication(
 ): Promise<JobApplication> {
   if (isMockApi) {
     const now = new Date().toISOString()
+    const appliedDate = request.appliedDate ?? now
+    const status = request.status ?? 'Applied'
+    const result = request.result ?? 'InProgress'
     const item: JobApplication = {
       id: Date.now(),
       company: request.company,
       jobTitle: request.jobTitle,
       appliedVia: request.appliedVia,
       appliedLink: request.appliedLink ?? null,
-      appliedDate: request.appliedDate ?? now,
-      lastUpdated: request.lastUpdated ?? request.appliedDate ?? now,
-      status: request.status ?? 'Applied',
-      result: request.result ?? 'InProgress',
+      appliedDate,
+      lastUpdated: request.lastUpdated ?? appliedDate,
+      status,
+      result,
       sourceJobPostingId: null,
+      history: [
+        {
+          id: Date.now() + 1,
+          jobApplicationId: Date.now(),
+          eventType: 'Created',
+          status,
+          result,
+          note: 'Lamaran dicatat',
+          occurredAt: appliedDate,
+        },
+      ],
     }
     mockApplications.unshift(item)
     return item
@@ -109,6 +126,46 @@ export async function updateApplication(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
   })
+  return readCareerResponse<JobApplication>(response)
+}
+
+export async function recordApplicationFollowUp(
+  id: number,
+  note?: string,
+): Promise<JobApplication> {
+  if (isMockApi) {
+    const index = mockApplications.findIndex((item) => item.id === id)
+    if (index === -1) throw new Error('Lamaran tidak ditemukan.')
+    const now = new Date().toISOString()
+    const existing = mockApplications[index]
+    const updated: JobApplication = {
+      ...existing,
+      lastUpdated: now,
+      history: [
+        {
+          id: Date.now(),
+          jobApplicationId: existing.id,
+          eventType: 'FollowUp',
+          status: existing.status,
+          result: existing.result,
+          note: note?.trim() || 'Follow-up dikirim',
+          occurredAt: now,
+        },
+        ...(existing.history ?? []),
+      ],
+    }
+    mockApplications[index] = updated
+    return updated
+  }
+
+  const response = await fetch(
+    `${apiBaseUrl}/api/career/applications/${id}/follow-up`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: note?.trim() || null }),
+    },
+  )
   return readCareerResponse<JobApplication>(response)
 }
 
@@ -282,4 +339,127 @@ export async function reorderCareerSites(
     body: JSON.stringify({ orderedIds }),
   })
   return readCareerResponse<CareerSite[]>(response)
+}
+
+function triggerFileDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+export async function exportCareerBackup(): Promise<CareerBackupPayload> {
+  let payload: CareerBackupPayload
+  if (isMockApi) {
+    payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile: null,
+      applications: [...mockApplications],
+      onGoingJobs: [...mockOnGoing],
+      careerSites: [...mockSites],
+    }
+  } else {
+    const response = await fetch(`${apiBaseUrl}/api/career/backup`)
+    payload = await readCareerResponse<CareerBackupPayload>(response)
+  }
+
+  const dateSlug = new Date().toISOString().slice(0, 10)
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  })
+  triggerFileDownload(blob, `kerja-it-backup-${dateSlug}.json`)
+  return payload
+}
+
+export async function restoreCareerBackup(
+  backup: CareerBackupPayload,
+  mode: CareerRestoreMode,
+): Promise<CareerRestoreResponse> {
+  if (isMockApi) {
+    if (mode === 'Replace') {
+      mockApplications.splice(0, mockApplications.length, ...(backup.applications ?? []))
+      mockOnGoing.splice(0, mockOnGoing.length, ...(backup.onGoingJobs ?? []))
+      mockSites.splice(0, mockSites.length, ...(backup.careerSites ?? []))
+    } else {
+      mockApplications.push(...(backup.applications ?? []))
+      mockOnGoing.push(...(backup.onGoingJobs ?? []))
+      mockSites.push(...(backup.careerSites ?? []))
+    }
+    return {
+      applicationsRestored: backup.applications?.length ?? 0,
+      onGoingRestored: backup.onGoingJobs?.length ?? 0,
+      careerSitesRestored: backup.careerSites?.length ?? 0,
+      profileRestored: backup.profile !== null,
+    }
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/career/backup/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode, backup }),
+  })
+  return readCareerResponse<CareerRestoreResponse>(response)
+}
+
+export async function downloadApplicationsCsv(): Promise<void> {
+  const dateSlug = new Date().toISOString().slice(0, 10)
+  if (isMockApi) {
+    const header =
+      'ID,Company,JobTitle,AppliedVia,AppliedLink,AppliedDate,LastUpdated,Status,Result\n'
+    const rows = mockApplications
+      .map((item) =>
+        [
+          item.id,
+          item.company,
+          item.jobTitle,
+          item.appliedVia,
+          item.appliedLink ?? '',
+          item.appliedDate,
+          item.lastUpdated,
+          item.status,
+          item.result,
+        ]
+          .map((value) => `"${String(value).replaceAll('"', '""')}"`)
+          .join(','),
+      )
+      .join('\n')
+    const blob = new Blob([`\uFEFF${header}${rows}`], {
+      type: 'text/csv;charset=utf-8',
+    })
+    triggerFileDownload(blob, `kerja-it-lamaran-${dateSlug}.csv`)
+    return
+  }
+
+  const response = await fetch(
+    `${apiBaseUrl}/api/career/export/applications.csv`,
+  )
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(body || `Gagal mengunduh CSV (${response.status}).`)
+  }
+  const blob = await response.blob()
+  triggerFileDownload(blob, `kerja-it-lamaran-${dateSlug}.csv`)
+}
+
+export async function downloadApplicationsXlsx(): Promise<void> {
+  if (isMockApi) {
+    await downloadApplicationsCsv()
+    return
+  }
+
+  const dateSlug = new Date().toISOString().slice(0, 10)
+  const response = await fetch(
+    `${apiBaseUrl}/api/career/export/applications.xlsx`,
+  )
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(body || `Gagal mengunduh Excel (${response.status}).`)
+  }
+  const blob = await response.blob()
+  triggerFileDownload(blob, `kerja-it-lamaran-${dateSlug}.xlsx`)
 }

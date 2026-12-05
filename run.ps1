@@ -19,11 +19,11 @@ function Wait-ForEndpoint(
 ) {
     $deadline = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $deadline) {
-        if ($BackendProcess.HasExited) {
+        if ($null -ne $BackendProcess -and $BackendProcess.HasExited) {
             $BackendProcess.WaitForExit()
             throw "Backend exited during startup with code $($BackendProcess.ExitCode)."
         }
-        if ($FrontendProcess.HasExited) {
+        if ($null -ne $FrontendProcess -and $FrontendProcess.HasExited) {
             $FrontendProcess.WaitForExit()
             throw "Frontend exited during startup with code $($FrontendProcess.ExitCode)."
         }
@@ -108,14 +108,14 @@ try {
         -WorkingDirectory $backendDirectory `
         -NoNewWindow `
         -PassThru
+    Wait-ForEndpoint 'http://localhost:5227/openapi/v1.json' $backendProcess $null
+
     $frontendProcess = Start-Process `
         -FilePath 'node' `
         -ArgumentList @('"' + $viteCli + '"', '--host', 'localhost') `
         -WorkingDirectory $frontendDirectory `
         -NoNewWindow `
         -PassThru
-
-    Wait-ForEndpoint 'http://localhost:5227/openapi/v1.json' $backendProcess $frontendProcess
     Wait-ForEndpoint 'http://localhost:5173/' $backendProcess $frontendProcess
 
     Write-Host ''

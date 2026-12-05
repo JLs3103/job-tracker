@@ -1,3 +1,4 @@
+using System.Text;
 using backend.Models;
 using backend.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -40,6 +41,17 @@ public sealed class CareerTrackerController(ICareerTrackerService careerService)
         CancellationToken cancellationToken)
     {
         return Ok(await careerService.UpdateApplicationAsync(id, request, cancellationToken));
+    }
+
+    [HttpPost("applications/{id:int}/follow-up")]
+    [ProducesResponseType(typeof(JobApplicationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<JobApplicationResponse>> RecordFollowUp(
+        [FromRoute] int id,
+        [FromBody] RecordFollowUpRequest? request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await careerService.RecordFollowUpAsync(id, request, cancellationToken));
     }
 
     [HttpDelete("applications/{id:int}")]
@@ -152,5 +164,53 @@ public sealed class CareerTrackerController(ICareerTrackerService careerService)
         CancellationToken cancellationToken)
     {
         return Ok(await careerService.ReorderCareerSitesAsync(request.OrderedIds, cancellationToken));
+    }
+
+    [HttpGet("backup")]
+    [ProducesResponseType(typeof(CareerBackupPayload), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CareerBackupPayload>> ExportBackup(
+        CancellationToken cancellationToken)
+    {
+        return Ok(await careerService.ExportBackupAsync(cancellationToken));
+    }
+
+    [HttpPost("backup/restore")]
+    [ProducesResponseType(typeof(CareerRestoreResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<CareerRestoreResponse>> RestoreBackup(
+        [FromBody] CareerRestoreRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await careerService.RestoreBackupAsync(request, cancellationToken));
+    }
+
+    [HttpGet("export/applications.csv")]
+    [Produces("text/csv")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportApplicationsCsv(
+        CancellationToken cancellationToken)
+    {
+        var csv = await careerService.ExportApplicationsCsvAsync(cancellationToken);
+        var bom = Encoding.UTF8.GetPreamble();
+        var csvBytes = Encoding.UTF8.GetBytes(csv);
+        var payload = new byte[bom.Length + csvBytes.Length];
+        Buffer.BlockCopy(bom, 0, payload, 0, bom.Length);
+        Buffer.BlockCopy(csvBytes, 0, payload, bom.Length, csvBytes.Length);
+        var fileName = $"kerja-it-lamaran-{DateTime.UtcNow:yyyy-MM-dd}.csv";
+        return File(payload, "text/csv; charset=utf-8", fileName);
+    }
+
+    [HttpGet("export/applications.xlsx")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportApplicationsXlsx(
+        CancellationToken cancellationToken)
+    {
+        var bytes = await careerService.ExportApplicationsXlsxAsync(cancellationToken);
+        var fileName = $"kerja-it-lamaran-{DateTime.UtcNow:yyyy-MM-dd}.xlsx";
+        return File(
+            bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            fileName);
     }
 }

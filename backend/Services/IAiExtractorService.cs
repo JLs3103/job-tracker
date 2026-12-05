@@ -22,4 +22,10 @@ public interface IAiExtractorService
         string contextBlock,
         string? contextLabel,
         CancellationToken cancellationToken);
+
+    Task<InterviewPrepResponse> GenerateInterviewPrepAsync(
+        InterviewPrepRequest request,
+        string contextBlock,
+        string? contextLabel,
+        CancellationToken cancellationToken);
 }

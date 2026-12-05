@@ -2,6 +2,15 @@ using System.ComponentModel.DataAnnotations;
 
 namespace backend.Models;
 
+public sealed record JobApplicationHistoryResponse(
+    int Id,
+    int JobApplicationId,
+    string EventType,
+    string Status,
+    ApplicationResult Result,
+    string? Note,
+    DateTimeOffset OccurredAt);
+
 public sealed record JobApplicationResponse(
     int Id,
     string Company,
@@ -12,7 +21,14 @@ public sealed record JobApplicationResponse(
     DateTimeOffset LastUpdated,
     string Status,
     ApplicationResult Result,
-    int? SourceJobPostingId);
+    int? SourceJobPostingId,
+    IReadOnlyList<JobApplicationHistoryResponse> History);
+
+public sealed record RecordFollowUpRequest
+{
+    [MaxLength(500)]
+    public string? Note { get; init; }
+}
 
 public sealed record CreateJobApplicationRequest
 {
@@ -142,3 +158,26 @@ public sealed record ReorderCareerSitesRequest
     [Required]
     public required IReadOnlyList<int> OrderedIds { get; init; }
 }
+
+public sealed record CareerBackupPayload(
+    int Version,
+    DateTimeOffset ExportedAt,
+    CandidateProfile? Profile,
+    IReadOnlyList<JobApplicationResponse> Applications,
+    IReadOnlyList<OnGoingJobResponse> OnGoingJobs,
+    IReadOnlyList<CareerSiteResponse> CareerSites);
+
+public sealed record CareerRestoreRequest
+{
+    [MaxLength(20)]
+    public string Mode { get; init; } = "Merge";
+
+    [Required]
+    public required CareerBackupPayload Backup { get; init; }
+}
+
+public sealed record CareerRestoreResponse(
+    int ApplicationsRestored,
+    int OnGoingRestored,
+    int CareerSitesRestored,
+    bool ProfileRestored);

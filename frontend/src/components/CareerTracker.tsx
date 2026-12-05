@@ -6,10 +6,12 @@ import {
   deleteApplication,
   deleteCareerSite,
   deleteOnGoingJob,
+  downloadApplicationsXlsx,
   getApplications,
   getCareerSites,
   getOnGoingJobs,
   moveOnGoingToApplied,
+  recordApplicationFollowUp,
   reorderCareerSites,
   updateApplication,
   updateCareerSite,
@@ -156,6 +158,9 @@ export function CareerTracker({
   const [appliedPage, setAppliedPage] = useState(1)
   const [appliedPageInput, setAppliedPageInput] = useState<string | null>(null)
   const [showAddApplied, setShowAddApplied] = useState(false)
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<number[]>([])
+  const [followUpFormId, setFollowUpFormId] = useState<number | null>(null)
+  const [followUpNoteDraft, setFollowUpNoteDraft] = useState('')
 
   const [newCompany, setNewCompany] = useState('')
   const [newJobTitle, setNewJobTitle] = useState('')
@@ -427,6 +432,32 @@ export function CareerTracker({
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Gagal memperbarui result.',
+      )
+    } finally {
+      unmarkBusy(id)
+    }
+  }
+
+  const toggleHistory = (id: number) => {
+    setExpandedHistoryIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  const handleRecordFollowUp = async (id: number) => {
+    markBusy(id)
+    setErrorMessage(null)
+    try {
+      const updated = await recordApplicationFollowUp(id, followUpNoteDraft)
+      setApplications((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      )
+      setFollowUpFormId(null)
+      setFollowUpNoteDraft('')
+      setNoticeMessage('Follow-up berhasil dicatat.')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal mencatat follow-up.',
       )
     } finally {
       unmarkBusy(id)
@@ -720,6 +751,22 @@ export function CareerTracker({
             <div className="career-toolbar-action">
               <button
                 type="button"
+                className="button button-secondary"
+                onClick={() => {
+                  setErrorMessage(null)
+                  void downloadApplicationsXlsx().catch((error: unknown) => {
+                    setErrorMessage(
+                      error instanceof Error
+                        ? error.message
+                        : 'Gagal mengunduh Excel.',
+                    )
+                  })
+                }}
+              >
+                Export Excel (.xlsx)
+              </button>
+              <button
+                type="button"
                 className="button button-primary"
                 onClick={() => {
                   setNewAppliedDate(toLocalDateTimeInput())
@@ -844,6 +891,50 @@ export function CareerTracker({
             {pagedApplications.map((item) => {
               const isBusy = busyIds.includes(item.id)
               const isEditingStatus = editingStatusId === item.id
+              const isHistoryOpen = expandedHistoryIds.includes(item.id)
+              const isFollowUpOpen = followUpFormId === item.id
+              const historyItems = item.history ?? []
+              const timelineItems =
+                historyItems.length > 0
+                  ? historyItems
+                  : [
+                      ...(item.result !== 'InProgress'
+                        ? [
+                            {
+                              id: item.id * 10 + 2,
+                              jobApplicationId: item.id,
+                              eventType: 'ResultChanged',
+                              status: item.status,
+                              result: item.result,
+                              note: null,
+                              occurredAt: item.lastUpdated,
+                            },
+                          ]
+                        : []),
+                      ...(item.status !== 'Applied'
+                        ? [
+                            {
+                              id: item.id * 10 + 1,
+                              jobApplicationId: item.id,
+                              eventType: 'StageChanged',
+                              status: item.status,
+                              result: 'InProgress' as ApplicationResult,
+                              note: null,
+                              occurredAt: item.lastUpdated,
+                            },
+                          ]
+                        : []),
+                      {
+                        id: item.id * 10,
+                        jobApplicationId: item.id,
+                        eventType: 'Created',
+                        status: 'Applied',
+                        result: 'InProgress' as ApplicationResult,
+                        note: 'Lamaran dicatat',
+                        occurredAt: item.appliedDate,
+                      },
+                    ]
+              const historyCount = timelineItems.length
               const needsFollowUp =
                 item.result === 'InProgress' &&
                 getDaysSince(item.lastUpdated) >= FOLLOW_UP_THRESHOLD_DAYS
@@ -949,6 +1040,30 @@ export function CareerTracker({
                           <option value="Accepted">Accepted</option>
                         </select>
                       </label>
+                      {item.result === 'InProgress' && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setFollowUpFormId((prev) =>
+                              prev === item.id ? null : item.id,
+                            )
+                            setFollowUpNoteDraft('')
+                          }}
+                        >
+                          Sudah Follow-Up
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => toggleHistory(item.id)}
+                      >
+                        {isHistoryOpen
+                          ? 'Tutup Riwayat'
+                          : `Riwayat (${historyCount})`}
+                      </button>
                       <button
                         type="button"
                         className="button button-secondary"
@@ -971,6 +1086,83 @@ export function CareerTracker({
                       </button>
                     </div>
                   </div>
+
+                  {isFollowUpOpen && (
+                    <form
+                      className="dashboard-followup-form"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void handleRecordFollowUp(item.id)
+                      }}
+                    >
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={followUpNoteDraft}
+                        onChange={(event) =>
+                          setFollowUpNoteDraft(event.target.value)
+                        }
+                        placeholder="Catatan follow-up (opsional), mis. Follow-up via email HR"
+                        disabled={isBusy}
+                      />
+                      <button
+                        type="submit"
+                        className="button button-primary"
+                        disabled={isBusy}
+                      >
+                        Simpan Follow-Up
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-quiet"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setFollowUpFormId(null)
+                          setFollowUpNoteDraft('')
+                        }}
+                      >
+                        Batal
+                      </button>
+                    </form>
+                  )}
+
+                  {isHistoryOpen && (
+                    <div className="career-history-timeline">
+                      {timelineItems.map((entry) => {
+                        const eventLabel =
+                          entry.eventType === 'FollowUp'
+                            ? 'Follow-Up'
+                            : entry.eventType === 'StageChanged'
+                              ? 'Ubah Tahap'
+                              : entry.eventType === 'ResultChanged'
+                                ? 'Hasil'
+                                : 'Dilamar'
+                        const entryTitle =
+                          entry.eventType === 'ResultChanged'
+                            ? (resultLabels[entry.result] ?? entry.result)
+                            : entry.status
+                        return (
+                          <div
+                            className="career-history-item"
+                            key={`${entry.id}-${entry.eventType}-${entry.occurredAt}`}
+                          >
+                            <span
+                              className={`career-history-badge is-${entry.eventType.toLowerCase()}`}
+                            >
+                              {eventLabel}
+                            </span>
+                            <div className="career-history-body">
+                              <strong>{entryTitle}</strong>
+                              {entry.note && <span> — {entry.note}</span>}
+                            </div>
+                            <time className="career-history-time">
+                              {formatDateTime(entry.occurredAt)}
+                            </time>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </article>
               )
             })}

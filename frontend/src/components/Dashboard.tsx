@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
+  downloadApplicationsXlsx,
+  exportCareerBackup,
   getApplications,
   getCareerSites,
   getOnGoingJobs,
+  recordApplicationFollowUp,
+  restoreCareerBackup,
 } from '../services/careerApi'
 import type { AssistantContextRef } from '../types/assistant'
-import type { CareerSite, JobApplication, OnGoingJob } from '../types/career'
+import type {
+  CareerBackupPayload,
+  CareerRestoreMode,
+  CareerSite,
+  JobApplication,
+  OnGoingJob,
+} from '../types/career'
 import type { JobPosting } from '../types/job'
 import {
   computeDashboardMetrics,
   FOLLOW_UP_THRESHOLD_DAYS,
 } from '../utils/dashboardMetrics'
+import { ConfirmDialog } from './ConfirmDialog'
 
 interface DashboardProps {
   jobs: JobPosting[]
@@ -80,6 +91,160 @@ export function Dashboard({
   const [channelPage, setChannelPage] = useState(1)
   const [followUpPage, setFollowUpPage] = useState(1)
   const [followUpSearch, setFollowUpSearch] = useState('')
+  const [activeFollowUpId, setActiveFollowUpId] = useState<number | null>(null)
+  const [followUpNote, setFollowUpNote] = useState('')
+  const [savingFollowUpId, setSavingFollowUpId] = useState<number | null>(null)
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null)
+  const [isExporting, setIsExporting] = useState(false)
+  const [isRestoring, setIsRestoring] = useState(false)
+  const [restoreMode, setRestoreMode] = useState<CareerRestoreMode>('Merge')
+  const [pendingReplaceBackup, setPendingReplaceBackup] =
+    useState<CareerBackupPayload | null>(null)
+  const restoreInputRef = useRef<HTMLInputElement | null>(null)
+
+  const reloadDashboardData = async () => {
+    const [apps, ongoing, sites] = await Promise.all([
+      getApplications(),
+      getOnGoingJobs(),
+      getCareerSites(),
+    ])
+    setApplications(apps)
+    setOnGoingJobs(ongoing)
+    setCareerSites(sites)
+  }
+
+  const handleExportJson = async () => {
+    setIsExporting(true)
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    try {
+      await exportCareerBackup()
+      setNoticeMessage('Backup JSON berhasil diunduh.')
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal membuat backup JSON.',
+      )
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleExportExcel = async () => {
+    setIsExporting(true)
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    try {
+      await downloadApplicationsXlsx()
+      setNoticeMessage('File Excel (.xlsx) daftar lamaran berhasil diunduh.')
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal mengunduh file Excel.',
+      )
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const executeRestore = async (
+    backup: CareerBackupPayload,
+    mode: CareerRestoreMode,
+  ) => {
+    setIsRestoring(true)
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    try {
+      const result = await restoreCareerBackup(backup, mode)
+      await reloadDashboardData()
+      const parts = [
+        `${result.applicationsRestored} lamaran`,
+        `${result.onGoingRestored} On Going`,
+        `${result.careerSitesRestored} Career Site`,
+      ]
+      if (result.profileRestored) {
+        parts.push('Profil CV')
+      }
+      setNoticeMessage(`Restore (${mode}) selesai: ${parts.join(', ')}.`)
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal memulihkan backup.',
+      )
+    } finally {
+      setIsRestoring(false)
+      setPendingReplaceBackup(null)
+    }
+  }
+
+  const handleSelectBackupFile = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    try {
+      const rawText = await file.text()
+      const parsed = JSON.parse(rawText) as Partial<CareerBackupPayload>
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        (!Array.isArray(parsed.applications) &&
+          !Array.isArray(parsed.onGoingJobs) &&
+          !Array.isArray(parsed.careerSites))
+      ) {
+        throw new Error('Format file backup JSON tidak valid.')
+      }
+
+      const normalizedBackup: CareerBackupPayload = {
+        version: typeof parsed.version === 'number' ? parsed.version : 1,
+        exportedAt:
+          typeof parsed.exportedAt === 'string'
+            ? parsed.exportedAt
+            : new Date().toISOString(),
+        profile: parsed.profile ?? null,
+        applications: Array.isArray(parsed.applications)
+          ? parsed.applications
+          : [],
+        onGoingJobs: Array.isArray(parsed.onGoingJobs)
+          ? parsed.onGoingJobs
+          : [],
+        careerSites: Array.isArray(parsed.careerSites)
+          ? parsed.careerSites
+          : [],
+      }
+
+      if (restoreMode === 'Replace') {
+        setPendingReplaceBackup(normalizedBackup)
+        return
+      }
+
+      await executeRestore(normalizedBackup, 'Merge')
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal membaca file backup.',
+      )
+    }
+  }
+
+  const handleConfirmFollowUp = async (id: number) => {
+    setSavingFollowUpId(id)
+    setErrorMessage(null)
+    try {
+      const updated = await recordApplicationFollowUp(id, followUpNote)
+      setApplications((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      )
+      setActiveFollowUpId(null)
+      setFollowUpNote('')
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal mencatat follow-up.',
+      )
+    } finally {
+      setSavingFollowUpId(null)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -194,6 +359,11 @@ export function Dashboard({
       {errorMessage && (
         <p className="assistant-error" role="alert">
           {errorMessage}
+        </p>
+      )}
+      {noticeMessage && (
+        <p className="career-notice" role="status">
+          {noticeMessage}
         </p>
       )}
 
@@ -377,29 +547,86 @@ export function Dashboard({
                       className="dashboard-followup-item"
                       key={application.id}
                     >
-                      <div>
-                        <strong>
-                          {application.jobTitle} — {application.company}
-                        </strong>
-                        <p className="company-name">
-                          Status: {application.status} • via{' '}
-                          {application.appliedVia} • {daysSinceUpdate} hari lalu
-                        </p>
+                      <div className="dashboard-followup-row">
+                        <div>
+                          <strong>
+                            {application.jobTitle} — {application.company}
+                          </strong>
+                          <p className="company-name">
+                            Status: {application.status} • via{' '}
+                            {application.appliedVia} • {daysSinceUpdate} hari
+                            lalu
+                          </p>
+                        </div>
+                        <div className="career-right-controls">
+                          <button
+                            type="button"
+                            className="button button-primary"
+                            disabled={savingFollowUpId === application.id}
+                            onClick={() => {
+                              setActiveFollowUpId((prev) =>
+                                prev === application.id ? null : application.id,
+                              )
+                              setFollowUpNote('')
+                            }}
+                          >
+                            Sudah Follow-Up
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            onClick={() =>
+                              onAskAssistant({
+                                jobApplicationId: application.id,
+                                label: `${application.company} — ${application.jobTitle}`,
+                              })
+                            }
+                          >
+                            Tanya AI (Follow-Up)
+                          </button>
+                        </div>
                       </div>
-                      <div className="career-right-controls">
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() =>
-                            onAskAssistant({
-                              jobApplicationId: application.id,
-                              label: `${application.company} — ${application.jobTitle}`,
-                            })
-                          }
+
+                      {activeFollowUpId === application.id && (
+                        <form
+                          className="dashboard-followup-form"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void handleConfirmFollowUp(application.id)
+                          }}
                         >
-                          Tanya AI (Follow-Up)
-                        </button>
-                      </div>
+                          <input
+                            type="text"
+                            maxLength={500}
+                            value={followUpNote}
+                            onChange={(event) =>
+                              setFollowUpNote(event.target.value)
+                            }
+                            placeholder="Catatan follow-up (opsional), mis. Kirim email ke HR"
+                            disabled={savingFollowUpId === application.id}
+                          />
+                          <button
+                            type="submit"
+                            className="button button-primary"
+                            disabled={savingFollowUpId === application.id}
+                          >
+                            {savingFollowUpId === application.id
+                              ? 'Menyimpan...'
+                              : 'Simpan'}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-quiet"
+                            disabled={savingFollowUpId === application.id}
+                            onClick={() => {
+                              setActiveFollowUpId(null)
+                              setFollowUpNote('')
+                            }}
+                          >
+                            Batal
+                          </button>
+                        </form>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -413,6 +640,79 @@ export function Dashboard({
               </>
             )}
           </section>
+
+          <section className="dashboard-panel">
+            <div className="dashboard-panel-header">
+              <div>
+                <h2>Backup &amp; Export Data</h2>
+                <p className="dashboard-empty-note">
+                  Unduh backup lengkap (JSON), export daftar lamaran ke
+                  Excel/CSV, atau pulihkan data dari file backup JSON.
+                </p>
+              </div>
+            </div>
+            <div className="dashboard-backup-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={isExporting || isRestoring}
+                onClick={handleExportJson}
+              >
+                Export Backup (JSON)
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={isExporting || isRestoring}
+                onClick={handleExportExcel}
+              >
+                Export Lamaran (Excel .xlsx)
+              </button>
+              <div className="dashboard-restore-controls">
+                <label className="dashboard-restore-mode">
+                  <span className="field-label">Mode Restore</span>
+                  <select
+                    value={restoreMode}
+                    disabled={isRestoring}
+                    onChange={(event) =>
+                      setRestoreMode(event.target.value as CareerRestoreMode)
+                    }
+                  >
+                    <option value="Merge">Gabungkan (Merge)</option>
+                    <option value="Replace">Ganti Semua (Replace)</option>
+                  </select>
+                </label>
+                <input
+                  ref={restoreInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="visually-hidden"
+                  onChange={handleSelectBackupFile}
+                />
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={isExporting || isRestoring}
+                  onClick={() => restoreInputRef.current?.click()}
+                >
+                  {isRestoring ? 'Memulihkan...' : 'Import Backup (JSON)'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {pendingReplaceBackup !== null && (
+            <ConfirmDialog
+              title="Ganti Semua Data dari Backup?"
+              message="Mode Replace akan menghapus seluruh data Job Applied, On Going, dan Career Site saat ini lalu menggantinya dengan isi file backup."
+              confirmLabel={isRestoring ? 'Memulihkan...' : 'Ya, Ganti Semua'}
+              tone="danger"
+              onCancel={() => setPendingReplaceBackup(null)}
+              onConfirm={() => {
+                void executeRestore(pendingReplaceBackup, 'Replace')
+              }}
+            />
+          )}
         </>
       )}
     </section>

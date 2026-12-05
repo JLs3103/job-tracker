@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 using backend.Data;
 using backend.Models;
@@ -88,6 +89,118 @@ public sealed class CareerAssistantController(
             cancellationToken);
 
         return Ok(response);
+    }
+
+    private const int MaxPrepImages = 5;
+    private const long MaxPrepImageBytes = 5 * 1024 * 1024;
+    private const long MaxPrepTotalBytes = 25 * 1024 * 1024;
+
+    private static readonly IReadOnlyDictionary<string, string> AllowedPrepImageExtensions =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [".png"] = "image/png",
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".webp"] = "image/webp"
+        };
+
+    public sealed class InterviewPrepFormRequest
+    {
+        public int? JobPostingId { get; set; }
+
+        public int? JobApplicationId { get; set; }
+
+        public int? OnGoingJobId { get; set; }
+
+        [MaxLength(4000)]
+        public string? CustomJobDescription { get; set; }
+
+        [MaxLength(30)]
+        public string? Language { get; set; }
+
+        public List<IFormFile>? Images { get; set; }
+    }
+
+    [HttpPost("interview-prep")]
+    [RequestSizeLimit(MaxPrepTotalBytes)]
+    [ProducesResponseType(typeof(InterviewPrepResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    public async Task<ActionResult<InterviewPrepResponse>> GenerateInterviewPrep(
+        [FromForm] InterviewPrepFormRequest form,
+        CancellationToken cancellationToken)
+    {
+        var files = form.Images?.Where(f => f.Length > 0).ToList() ?? [];
+        var hasTarget = form.JobPostingId is not null ||
+            form.JobApplicationId is not null ||
+            form.OnGoingJobId is not null;
+
+        if (!hasTarget &&
+            string.IsNullOrWhiteSpace(form.CustomJobDescription) &&
+            files.Count == 0)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Target posisi belum dipilih",
+                Detail = "Pilih konteks lowongan/lamaran, masukkan deskripsi posisi, atau lampirkan screenshot terlebih dahulu."
+            });
+        }
+
+        if (files.Count > MaxPrepImages)
+        {
+            throw new ArgumentException($"Maksimal {MaxPrepImages} gambar screenshot.");
+        }
+
+        var images = new List<CoverLetterImage>(files.Count);
+        foreach (var file in files)
+        {
+            if (file.Length > MaxPrepImageBytes)
+            {
+                throw new ArgumentException("Ukuran setiap gambar maksimal 5 MB.");
+            }
+
+            var extension = Path.GetExtension(file.FileName);
+            if (!AllowedPrepImageExtensions.TryGetValue(extension, out var mimeType))
+            {
+                throw new ArgumentException("Format gambar harus PNG, JPG, JPEG, atau WEBP.");
+            }
+
+            await using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, cancellationToken);
+            images.Add(new CoverLetterImage(mimeType, ms.ToArray()));
+        }
+
+        var request = new InterviewPrepRequest
+        {
+            JobPostingId = form.JobPostingId,
+            JobApplicationId = form.JobApplicationId,
+            OnGoingJobId = form.OnGoingJobId,
+            CustomJobDescription = form.CustomJobDescription,
+            Language = form.Language,
+            Images = images
+        };
+
+        var (contextBlock, contextLabel) = await BuildContextAsync(
+            new CareerChatRequest
+            {
+                Message = "Interview Prep",
+                JobPostingId = request.JobPostingId,
+                JobApplicationId = request.JobApplicationId,
+                OnGoingJobId = request.OnGoingJobId,
+                IncludeTrackerSummary = false,
+                Language = request.Language
+            },
+            cancellationToken);
+
+        var result = await aiExtractorService.GenerateInterviewPrepAsync(
+            request,
+            contextBlock,
+            contextLabel ?? "Posisi Kustom",
+            cancellationToken);
+
+        return Ok(result);
     }
 
     private async Task<(string ContextBlock, string? ContextLabel)> BuildContextAsync(

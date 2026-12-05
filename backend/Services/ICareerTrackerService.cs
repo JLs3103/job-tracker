@@ -18,6 +18,11 @@ public interface ICareerTrackerService
         UpdateJobApplicationRequest request,
         CancellationToken cancellationToken);
 
+    Task<JobApplicationResponse> RecordFollowUpAsync(
+        int id,
+        RecordFollowUpRequest? request,
+        CancellationToken cancellationToken);
+
     Task DeleteApplicationAsync(int id, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<OnGoingJobResponse>> GetOnGoingAsync(
@@ -56,5 +61,18 @@ public interface ICareerTrackerService
 
     Task<IReadOnlyList<CareerSiteResponse>> ReorderCareerSitesAsync(
         IReadOnlyList<int> orderedIds,
+        CancellationToken cancellationToken);
+
+    Task<CareerBackupPayload> ExportBackupAsync(
+        CancellationToken cancellationToken);
+
+    Task<CareerRestoreResponse> RestoreBackupAsync(
+        CareerRestoreRequest request,
+        CancellationToken cancellationToken);
+
+    Task<string> ExportApplicationsCsvAsync(
+        CancellationToken cancellationToken);
+
+    Task<byte[]> ExportApplicationsXlsxAsync(
         CancellationToken cancellationToken);
 }
