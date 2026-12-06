@@ -5,6 +5,7 @@ using backend.Models;
 using backend.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace backend.Controllers;
 
@@ -14,8 +15,48 @@ namespace backend.Controllers;
 [Produces("application/json")]
 public sealed class CareerAssistantController(
     AppDbContext dbContext,
-    IAiExtractorService aiExtractorService) : ControllerBase
+    IAiExtractorService aiExtractorService,
+    IOptions<AiOptions> aiOptions,
+    IHttpClientFactory httpClientFactory) : ControllerBase
 {
+    [HttpGet("status")]
+    [ProducesResponseType(typeof(AiProviderStatusResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AiProviderStatusResponse>> GetAiStatus(
+        CancellationToken cancellationToken)
+    {
+        var opts = aiOptions.Value;
+        var geminiConfigured = !string.IsNullOrWhiteSpace(opts.GeminiApiKey);
+        var ollamaReachable = false;
+
+        try
+        {
+            var baseUrl = opts.OllamaBaseUrl.TrimEnd('/');
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(1500));
+            var client = httpClientFactory.CreateClient("Ollama");
+            using var response = await client.GetAsync($"{baseUrl}/api/tags", timeoutCts.Token);
+            ollamaReachable = response.IsSuccessStatusCode;
+        }
+        catch
+        {
+            ollamaReachable = false;
+        }
+
+        var activeMode = (geminiConfigured, ollamaReachable) switch
+        {
+            (true, true) => "Gemini + Ollama Fallback",
+            (true, false) => "Gemini",
+            (false, true) => "Ollama Lokal",
+            _ => "Belum Terkonfigurasi"
+        };
+
+        return Ok(new AiProviderStatusResponse(
+            geminiConfigured,
+            opts.GeminiModel,
+            ollamaReachable,
+            opts.OllamaModel,
+            activeMode));
+    }
     [HttpGet("contexts")]
     [ProducesResponseType(typeof(IReadOnlyList<AssistantContextOption>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<AssistantContextOption>>> GetContexts(

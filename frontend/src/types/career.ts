@@ -29,6 +29,8 @@ export interface JobApplication {
   status: string
   result: ApplicationResult
   sourceJobPostingId: number | null
+  notes?: string | null
+  nextInterviewAt?: string | null
   history?: JobApplicationHistoryItem[]
 }
 
@@ -41,6 +43,8 @@ export interface CreateJobApplicationRequest {
   lastUpdated?: string
   status?: string
   result?: ApplicationResult
+  notes?: string | null
+  nextInterviewAt?: string | null
 }
 
 export interface UpdateJobApplicationRequest {
@@ -52,6 +56,9 @@ export interface UpdateJobApplicationRequest {
   lastUpdated?: string
   status?: string
   result?: ApplicationResult
+  notes?: string | null
+  nextInterviewAt?: string | null
+  clearNextInterviewAt?: boolean
 }
 
 export interface OnGoingJob {

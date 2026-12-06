@@ -22,6 +22,8 @@ public sealed record JobApplicationResponse(
     string Status,
     ApplicationResult Result,
     int? SourceJobPostingId,
+    string? Notes,
+    DateTimeOffset? NextInterviewAt,
     IReadOnlyList<JobApplicationHistoryResponse> History);
 
 public sealed record RecordFollowUpRequest
@@ -52,6 +54,11 @@ public sealed record CreateJobApplicationRequest
     public string Status { get; init; } = "Applied";
 
     public ApplicationResult Result { get; init; } = ApplicationResult.InProgress;
+
+    [MaxLength(1000)]
+    public string? Notes { get; init; }
+
+    public DateTimeOffset? NextInterviewAt { get; init; }
 }
 
 public sealed record UpdateJobApplicationRequest
@@ -76,6 +83,13 @@ public sealed record UpdateJobApplicationRequest
     public string? Status { get; init; }
 
     public ApplicationResult? Result { get; init; }
+
+    [MaxLength(1000)]
+    public string? Notes { get; init; }
+
+    public DateTimeOffset? NextInterviewAt { get; init; }
+
+    public bool ClearNextInterviewAt { get; init; }
 }
 
 public sealed record OnGoingJobResponse(

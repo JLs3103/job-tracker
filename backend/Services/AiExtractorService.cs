@@ -214,74 +214,127 @@ public sealed class AiExtractorService(
         string apiKey,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(options.Value.GeminiModel)}:generateContent");
-            request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
-            request.Content = JsonContent.Create(
-                CreateGeminiRequestBody(article, profile, targetFocusNames));
+        const int maxAttempts = 3;
+        var httpClient = httpClientFactory.CreateClient(GeminiClientName);
 
-            var httpClient = httpClientFactory.CreateClient(GeminiClientName);
-            using var response = await httpClient.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-            if (!response.IsSuccessStatusCode)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
             {
-                var errorBody = await response.Content.ReadAsStringAsync(
+                using var request = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(options.Value.GeminiModel)}:generateContent");
+                request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+                request.Content = JsonContent.Create(
+                    CreateGeminiRequestBody(article, profile, targetFocusNames));
+
+                using var response = await httpClient.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                {
+                    var statusCode = (int)response.StatusCode;
+                    var isTransient = statusCode is 429 or 500 or 502 or 503 or 504;
+                    var errorBody = await response.Content.ReadAsStringAsync(
+                        cancellationToken);
+                    logger.LogWarning(
+                        "Gemini extraction returned HTTP {StatusCode} (attempt {Attempt}/{MaxAttempts}) for {JobUrl}: {ResponseBody}",
+                        statusCode,
+                        attempt,
+                        maxAttempts,
+                        article.ExternalUrl,
+                        Limit(errorBody, MaxErrorBodyLength));
+
+                    if (isTransient && attempt < maxAttempts)
+                    {
+                        await DelayBeforeRetryAsync(attempt, response.Headers.RetryAfter?.Delta, cancellationToken);
+                        continue;
+                    }
+
+                    return CreateFallback(article);
+                }
+
+                var responseBody = await response.Content.ReadAsStringAsync(
+                    cancellationToken);
+                var generatedText = ReadGeneratedText(responseBody);
+                var extracted = JsonSerializer.Deserialize<AiResponse>(
+                    generatedText,
+                    ResponseJsonOptions);
+
+                return ValidateExtraction(extracted);
+            }
+            catch (HttpRequestException exception) when (attempt < maxAttempts)
+            {
                 logger.LogWarning(
-                    "Gemini extraction returned HTTP {StatusCode} for {JobUrl}: {ResponseBody}",
-                    (int)response.StatusCode,
-                    article.ExternalUrl,
-                    Limit(errorBody, MaxErrorBodyLength));
+                    exception,
+                    "Gemini extraction failed on attempt {Attempt}/{MaxAttempts} for {JobUrl}; retrying.",
+                    attempt,
+                    maxAttempts,
+                    article.ExternalUrl);
+                await DelayBeforeRetryAsync(attempt, null, cancellationToken);
+            }
+            catch (HttpRequestException exception)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Gemini extraction failed for {JobUrl}. Using a review-required fallback.",
+                    article.ExternalUrl);
                 return CreateFallback(article);
             }
+            catch (JsonException exception)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Gemini returned invalid structured data for {JobUrl}. Using a review-required fallback.",
+                    article.ExternalUrl);
+                return CreateFallback(article);
+            }
+            catch (InvalidOperationException exception)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Gemini returned an incomplete response for {JobUrl}. Using a review-required fallback.",
+                    article.ExternalUrl);
+                return CreateFallback(article);
+            }
+            catch (OperationCanceledException exception)
+                when (!cancellationToken.IsCancellationRequested && attempt < maxAttempts)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Gemini extraction timed out on attempt {Attempt}/{MaxAttempts} for {JobUrl}; retrying.",
+                    attempt,
+                    maxAttempts,
+                    article.ExternalUrl);
+                await DelayBeforeRetryAsync(attempt, null, cancellationToken);
+            }
+            catch (OperationCanceledException exception)
+                when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Gemini extraction timed out for {JobUrl}. Using a review-required fallback.",
+                    article.ExternalUrl);
+                return CreateFallback(article);
+            }
+        }
 
-            var responseBody = await response.Content.ReadAsStringAsync(
-                cancellationToken);
-            var generatedText = ReadGeneratedText(responseBody);
-            var extracted = JsonSerializer.Deserialize<AiResponse>(
-                generatedText,
-                ResponseJsonOptions);
+        return CreateFallback(article);
+    }
 
-            return ValidateExtraction(extracted);
-        }
-        catch (HttpRequestException exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Gemini extraction failed for {JobUrl}. Using a review-required fallback.",
-                article.ExternalUrl);
-            return CreateFallback(article);
-        }
-        catch (JsonException exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Gemini returned invalid structured data for {JobUrl}. Using a review-required fallback.",
-                article.ExternalUrl);
-            return CreateFallback(article);
-        }
-        catch (InvalidOperationException exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Gemini returned an incomplete response for {JobUrl}. Using a review-required fallback.",
-                article.ExternalUrl);
-            return CreateFallback(article);
-        }
-        catch (OperationCanceledException exception)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(
-                exception,
-                "Gemini extraction timed out for {JobUrl}. Using a review-required fallback.",
-                article.ExternalUrl);
-            return CreateFallback(article);
-        }
+    private static Task DelayBeforeRetryAsync(
+        int attempt,
+        TimeSpan? retryAfter,
+        CancellationToken cancellationToken)
+    {
+        var defaultDelay = attempt == 1
+            ? TimeSpan.FromMilliseconds(1000)
+            : TimeSpan.FromMilliseconds(2500);
+        var delay = retryAfter is { TotalMilliseconds: > 0 }
+            ? TimeSpan.FromMilliseconds(Math.Min(retryAfter.Value.TotalMilliseconds, 5000))
+            : defaultDelay;
+        return Task.Delay(delay, cancellationToken);
     }
 
     private static object CreateOllamaRequestBody(

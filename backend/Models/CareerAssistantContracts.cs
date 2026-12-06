@@ -78,3 +78,10 @@ public sealed record InterviewPrepResponse(
     IReadOnlyList<InterviewPrepQuestion> Questions,
     string ProviderUsed,
     string? ContextLabel);
+
+public sealed record AiProviderStatusResponse(
+    bool GeminiConfigured,
+    string GeminiModel,
+    bool OllamaReachable,
+    string OllamaModel,
+    string ActiveMode);

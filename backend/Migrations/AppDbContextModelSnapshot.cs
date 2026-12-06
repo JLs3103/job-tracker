@@ -78,6 +78,13 @@ namespace backend.Migrations
                     b.Property<long>("LastUpdated")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("NextInterviewAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Result")
                         .IsRequired()
                         .HasColumnType("TEXT");

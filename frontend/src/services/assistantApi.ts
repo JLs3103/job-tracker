@@ -1,4 +1,5 @@
 import type {
+  AiProviderStatus,
   AssistantContextOption,
   CareerChatRequest,
   CareerChatResponse,
@@ -24,6 +25,21 @@ async function readAssistantResponse<T>(response: Response): Promise<T> {
   }
 
   return (await response.json()) as T
+}
+
+export async function getAiStatus(): Promise<AiProviderStatus> {
+  if (isMockApi) {
+    return {
+      geminiConfigured: false,
+      geminiModel: 'gemini-2.5-flash',
+      ollamaReachable: false,
+      ollamaModel: 'qwen3.5:9b',
+      activeMode: 'Mode Demo',
+    }
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/assistant/status`)
+  return readAssistantResponse<AiProviderStatus>(response)
 }
 
 export async function getAssistantContexts(): Promise<AssistantContextOption[]> {

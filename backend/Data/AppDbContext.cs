@@ -74,6 +74,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         application.Property(item => item.AppliedLink).HasMaxLength(2048);
         application.Property(item => item.Status).HasMaxLength(120).IsRequired();
         application.Property(item => item.Result).HasConversion<string>().IsRequired();
+        application.Property(item => item.Notes).HasMaxLength(1000);
+        application.Property(item => item.NextInterviewAt)
+            .HasConversion(
+                value => value.HasValue ? value.Value.ToUnixTimeMilliseconds() : (long?)null,
+                value => value.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(value.Value) : null);
         ConfigureUnixTimestamp(application.Property(item => item.AppliedDate));
         ConfigureUnixTimestamp(application.Property(item => item.LastUpdated));
 

@@ -29,5 +29,10 @@ public sealed class JobApplication
 
     public int? SourceJobPostingId { get; set; }
 
+    [MaxLength(1000)]
+    public string? Notes { get; set; }
+
+    public DateTimeOffset? NextInterviewAt { get; set; }
+
     public ICollection<JobApplicationHistory> History { get; set; } = [];
 }

@@ -169,6 +169,11 @@ export function CareerTracker({
   const [newAppliedDate, setNewAppliedDate] = useState(() => toLocalDateTimeInput())
   const [newStatus, setNewStatus] = useState('Applied')
   const [newResult, setNewResult] = useState<ApplicationResult>('InProgress')
+  const [newNotes, setNewNotes] = useState('')
+  const [newNextInterviewAt, setNewNextInterviewAt] = useState('')
+  const [editingNotesId, setEditingNotesId] = useState<number | null>(null)
+  const [editingNotesDraft, setEditingNotesDraft] = useState('')
+  const [editingInterviewDraft, setEditingInterviewDraft] = useState('')
   const [isSubmittingApplied, setIsSubmittingApplied] = useState(false)
 
   const [editingStatusId, setEditingStatusId] = useState<number | null>(null)
@@ -278,6 +283,42 @@ export function CareerTracker({
 
   const canReorderSites = siteSearch.trim().length === 0
 
+  const duplicateAppliedMatch = useMemo(() => {
+    const company = newCompany.trim().toLocaleLowerCase()
+    const title = newJobTitle.trim().toLocaleLowerCase()
+    if (!company || !title) return null
+    return (
+      applications.find(
+        (item) =>
+          item.company.trim().toLocaleLowerCase() === company &&
+          item.jobTitle.trim().toLocaleLowerCase() === title,
+      ) ?? null
+    )
+  }, [applications, newCompany, newJobTitle])
+
+  const duplicateOnGoingMatch = useMemo(() => {
+    const company = ogCompany.trim().toLocaleLowerCase()
+    const title = ogJobTitle.trim().toLocaleLowerCase()
+    if (!company || !title) return null
+    const inApplied = applications.find(
+      (item) =>
+        item.company.trim().toLocaleLowerCase() === company &&
+        item.jobTitle.trim().toLocaleLowerCase() === title,
+    )
+    if (inApplied) {
+      return `Sudah tercatat di Job Applied (${inApplied.status}, ${formatDateTime(inApplied.appliedDate)}).`
+    }
+    const inOnGoing = onGoingJobs.find(
+      (item) =>
+        item.company.trim().toLocaleLowerCase() === company &&
+        item.jobTitle.trim().toLocaleLowerCase() === title,
+    )
+    if (inOnGoing) {
+      return `Sudah ada di daftar On Going (${formatDateTime(inOnGoing.createdAt)}).`
+    }
+    return null
+  }, [applications, ogCompany, ogJobTitle, onGoingJobs])
+
   const handleSiteDragStart = (event: DragEvent<HTMLElement>, siteId: number) => {
     if (!canReorderSites) {
       event.preventDefault()
@@ -381,6 +422,10 @@ export function CareerTracker({
         lastUpdated: isoDate,
         status: newStatus,
         result: newResult,
+        notes: newNotes.trim() || null,
+        nextInterviewAt: newNextInterviewAt
+          ? new Date(newNextInterviewAt).toISOString()
+          : null,
       })
       setApplications((prev) => [created, ...prev])
       setNewCompany('')
@@ -389,6 +434,8 @@ export function CareerTracker({
       setNewAppliedDate(toLocalDateTimeInput())
       setNewStatus('Applied')
       setNewResult('InProgress')
+      setNewNotes('')
+      setNewNextInterviewAt('')
       setShowAddApplied(false)
       setAppliedPage(1)
       setNoticeMessage('Lamaran baru berhasil ditambahkan.')
@@ -421,6 +468,38 @@ export function CareerTracker({
     }
   }
 
+
+  const handleSaveNotesAndInterview = async (
+    id: number,
+    clearInterview = false,
+  ) => {
+    markBusy(id)
+    setErrorMessage(null)
+    try {
+      const updated = await updateApplication(id, {
+        notes: editingNotesDraft.trim(),
+        nextInterviewAt:
+          !clearInterview && editingInterviewDraft
+            ? new Date(editingInterviewDraft).toISOString()
+            : undefined,
+        clearNextInterviewAt: clearInterview || !editingInterviewDraft,
+      })
+      setApplications((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      )
+      setEditingNotesId(null)
+      setNoticeMessage('Catatan & jadwal interview diperbarui.')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Gagal menyimpan catatan lamaran.',
+      )
+    } finally {
+      unmarkBusy(id)
+    }
+  }
+
   const handleResultChange = async (id: number, result: ApplicationResult) => {
     markBusy(id)
     setErrorMessage(null)
@@ -437,6 +516,7 @@ export function CareerTracker({
       unmarkBusy(id)
     }
   }
+
 
   const toggleHistory = (id: number) => {
     setExpandedHistoryIds((prev) =>
@@ -463,6 +543,7 @@ export function CareerTracker({
       unmarkBusy(id)
     }
   }
+
 
   const handleDeleteApplication = (item: JobApplication) => {
     setPendingDelete({
@@ -517,6 +598,7 @@ export function CareerTracker({
       unmarkBusy(id)
     }
   }
+
 
   const handleDeleteOnGoing = (item: OnGoingJob) => {
     setPendingDelete({
@@ -575,6 +657,7 @@ export function CareerTracker({
     }
   }
 
+
   const handleStartEditSite = (site: CareerSite) => {
     setEditingSiteId(site.id)
     setEditingSiteName(site.name)
@@ -608,6 +691,7 @@ export function CareerTracker({
       unmarkBusy(id)
     }
   }
+
 
   const handleDeleteSite = (site: CareerSite) => {
     setPendingDelete({
@@ -867,7 +951,38 @@ export function CareerTracker({
                     <option value="Accepted">Accepted</option>
                   </select>
                 </label>
+                <label className="profile-field">
+                  <span className="field-label">
+                    Jadwal Interview Berikutnya (Opsional)
+                  </span>
+                  <input
+                    type="datetime-local"
+                    value={newNextInterviewAt}
+                    onChange={(e) => setNewNextInterviewAt(e.target.value)}
+                  />
+                </label>
+                <label className="profile-field">
+                  <span className="field-label">
+                    Catatan / Kontak HR / Link Meeting (Opsional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={newNotes}
+                    onChange={(e) => setNewNotes(e.target.value)}
+                    placeholder="Contoh: HR Ibu Sari, Zoom link, ekspektasi gaji..."
+                  />
+                </label>
               </div>
+              {duplicateAppliedMatch && (
+                <p className="career-duplicate-warning" role="status">
+                  Peringatan duplikat: {duplicateAppliedMatch.jobTitle} di{' '}
+                  {duplicateAppliedMatch.company} sudah tercatat pada{' '}
+                  {formatDateTime(duplicateAppliedMatch.appliedDate)} (Status:{' '}
+                  {duplicateAppliedMatch.status}). Anda tetap bisa menyimpan jika
+                  ini lowongan berbeda.
+                </p>
+              )}
               <div className="career-form-actions">
                 <button
                   type="button"
@@ -894,9 +1009,23 @@ export function CareerTracker({
               const isHistoryOpen = expandedHistoryIds.includes(item.id)
               const isFollowUpOpen = followUpFormId === item.id
               const historyItems = item.history ?? []
+              const hasCreatedEntry = historyItems.some(
+                (entry) => entry.eventType === 'Created',
+              )
+              const createdFallbackEntry = {
+                id: item.id * 10,
+                jobApplicationId: item.id,
+                eventType: 'Created',
+                status: 'Applied',
+                result: 'InProgress' as ApplicationResult,
+                note: null,
+                occurredAt: item.appliedDate,
+              }
               const timelineItems =
                 historyItems.length > 0
-                  ? historyItems
+                  ? hasCreatedEntry
+                    ? historyItems
+                    : [...historyItems, createdFallbackEntry]
                   : [
                       ...(item.result !== 'InProgress'
                         ? [
@@ -924,15 +1053,7 @@ export function CareerTracker({
                             },
                           ]
                         : []),
-                      {
-                        id: item.id * 10,
-                        jobApplicationId: item.id,
-                        eventType: 'Created',
-                        status: 'Applied',
-                        result: 'InProgress' as ApplicationResult,
-                        note: 'Lamaran dicatat',
-                        occurredAt: item.appliedDate,
-                      },
+                      createdFallbackEntry,
                     ]
               const historyCount = timelineItems.length
               const needsFollowUp =
@@ -954,6 +1075,11 @@ export function CareerTracker({
                           Perlu Follow-Up
                         </span>
                       )}
+                      {item.nextInterviewAt && (
+                        <span className="career-interview-badge">
+                          Interview: {formatDateTime(item.nextInterviewAt)}
+                        </span>
+                      )}
                     </div>
                     <div className="career-dates">
                       <span>Dilamar: {formatDateTime(item.appliedDate)}</span>
@@ -965,6 +1091,9 @@ export function CareerTracker({
                     <div>
                       <h2>{item.jobTitle}</h2>
                       <p className="company-name">{item.company}</p>
+                      {item.notes && (
+                        <p className="career-card-notes">Catatan: {item.notes}</p>
+                      )}
                     </div>
                     {item.appliedLink && (
                       <a
@@ -1058,6 +1187,26 @@ export function CareerTracker({
                       <button
                         type="button"
                         className="button button-secondary"
+                        disabled={isBusy}
+                        onClick={() => {
+                          if (editingNotesId === item.id) {
+                            setEditingNotesId(null)
+                            return
+                          }
+                          setEditingNotesId(item.id)
+                          setEditingNotesDraft(item.notes ?? '')
+                          setEditingInterviewDraft(
+                            item.nextInterviewAt
+                              ? toLocalDateTimeInput(item.nextInterviewAt)
+                              : '',
+                          )
+                        }}
+                      >
+                        Catatan / Jadwal
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
                         onClick={() => toggleHistory(item.id)}
                       >
                         {isHistoryOpen
@@ -1086,6 +1235,61 @@ export function CareerTracker({
                       </button>
                     </div>
                   </div>
+
+                  {editingNotesId === item.id && (
+                    <form
+                      className="dashboard-followup-form"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void handleSaveNotesAndInterview(item.id, false)
+                      }}
+                    >
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        value={editingNotesDraft}
+                        onChange={(e) => setEditingNotesDraft(e.target.value)}
+                        placeholder="Catatan lamaran, kontak HR, link meeting..."
+                        disabled={isBusy}
+                      />
+                      <input
+                        type="datetime-local"
+                        aria-label="Jadwal interview berikutnya"
+                        value={editingInterviewDraft}
+                        onChange={(e) =>
+                          setEditingInterviewDraft(e.target.value)
+                        }
+                        disabled={isBusy}
+                      />
+                      <button
+                        type="submit"
+                        className="button button-primary"
+                        disabled={isBusy}
+                      >
+                        Simpan
+                      </button>
+                      {item.nextInterviewAt && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleSaveNotesAndInterview(item.id, true)
+                          }
+                        >
+                          Hapus Jadwal
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button button-quiet"
+                        disabled={isBusy}
+                        onClick={() => setEditingNotesId(null)}
+                      >
+                        Batal
+                      </button>
+                    </form>
+                  )}
 
                   {isFollowUpOpen && (
                     <form
@@ -1141,19 +1345,31 @@ export function CareerTracker({
                           entry.eventType === 'ResultChanged'
                             ? (resultLabels[entry.result] ?? entry.result)
                             : entry.status
+                        const trimmedNote = entry.note?.trim() ?? ''
+                        const displayNote =
+                          trimmedNote &&
+                          trimmedNote !== 'Lamaran dicatat' &&
+                          !trimmedNote.startsWith('Status diperbarui ke ') &&
+                          !trimmedNote.startsWith('Hasil diperbarui ke ')
+                            ? trimmedNote
+                            : null
                         return (
                           <div
                             className="career-history-item"
                             key={`${entry.id}-${entry.eventType}-${entry.occurredAt}`}
                           >
                             <span
-                              className={`career-history-badge is-${entry.eventType.toLowerCase()}`}
+                              className={`career-history-badge is-${entry.eventType.toLowerCase()}${
+                                entry.eventType === 'ResultChanged'
+                                  ? ` is-result-${entry.result.toLowerCase()}`
+                                  : ''
+                              }`}
                             >
                               {eventLabel}
                             </span>
                             <div className="career-history-body">
                               <strong>{entryTitle}</strong>
-                              {entry.note && <span> — {entry.note}</span>}
+                              {displayNote && <span> — {displayNote}</span>}
                             </div>
                             <time className="career-history-time">
                               {formatDateTime(entry.occurredAt)}
@@ -1296,6 +1512,11 @@ export function CareerTracker({
                   />
                 </label>
               </div>
+              {duplicateOnGoingMatch && (
+                <p className="career-duplicate-warning" role="status">
+                  Peringatan duplikat: {duplicateOnGoingMatch}
+                </p>
+              )}
               <div className="career-form-actions">
                 <button
                   type="button"
@@ -1446,6 +1667,11 @@ export function CareerTracker({
                   />
                 </label>
               </div>
+              {duplicateOnGoingMatch && (
+                <p className="career-duplicate-warning" role="status">
+                  Peringatan duplikat: {duplicateOnGoingMatch}
+                </p>
+              )}
               <div className="career-form-actions">
                 <button
                   type="button"

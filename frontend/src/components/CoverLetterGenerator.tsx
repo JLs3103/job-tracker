@@ -7,11 +7,13 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react'
+import { getAiStatus } from '../services/assistantApi'
 import {
   generateCoverLetter,
   openCoverLetterFolder,
   saveCoverLetterToFolder,
 } from '../services/coverLetterApi'
+import type { AiProviderStatus } from '../types/assistant'
 import type {
   CoverLetterLanguage,
   CoverLetterPrefill,
@@ -47,6 +49,21 @@ export function CoverLetterGenerator({ prefill }: CoverLetterGeneratorProps) {
   const [isSavingFormat, setIsSavingFormat] = useState<'docx' | 'pdf' | 'both' | null>(null)
   const [savedResult, setSavedResult] = useState<SaveCoverLetterResponse | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [aiStatus, setAiStatus] = useState<AiProviderStatus | null>(null)
+
+  useEffect(() => {
+    let active = true
+    getAiStatus()
+      .then((status) => {
+        if (active) setAiStatus(status)
+      })
+      .catch(() => {
+        // ignore optional status failure
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   const [copiedKey, setCopiedKey] = useState<'intro' | 'letter' | null>(null)
 
   const [result, setResult] = useState<GenerateCoverLetterResponse | null>(null)
@@ -286,6 +303,18 @@ export function CoverLetterGenerator({ prefill }: CoverLetterGeneratorProps) {
             Buat Cover Letter ATS-friendly (A4 Times New Roman 12pt), pesan pembuka email, dan rekomendasi gaji — mendukung teks maupun screenshot (Ctrl+V / Drag & Drop).
           </p>
         </div>
+        {aiStatus && (
+          <span
+            className={`ai-status-pill${
+              aiStatus.geminiConfigured || aiStatus.ollamaReachable
+                ? ' is-ready'
+                : ' is-warn'
+            }`}
+            title={`Gemini: ${aiStatus.geminiConfigured ? aiStatus.geminiModel : 'Tidak aktif'} • Ollama: ${aiStatus.ollamaReachable ? aiStatus.ollamaModel : 'Offline'}`}
+          >
+            AI: {aiStatus.activeMode}
+          </span>
+        )}
       </section>
 
       <form

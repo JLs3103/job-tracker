@@ -62,3 +62,11 @@ export interface InterviewPrepResponse {
   providerUsed: string
   contextLabel: string | null
 }
+
+export interface AiProviderStatus {
+  geminiConfigured: boolean
+  geminiModel: string
+  ollamaReachable: boolean
+  ollamaModel: string
+  activeMode: string
+}

@@ -38,7 +38,8 @@ public sealed class CareerTrackerService(
                     item.Company.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ||
                     item.JobTitle.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ||
                     item.AppliedVia.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ||
-                    item.Status.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase))
+                    item.Status.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ||
+                    (item.Notes?.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ?? false))
                 .ToList();
         }
 
@@ -65,7 +66,9 @@ public sealed class CareerTrackerService(
             Status = string.IsNullOrWhiteSpace(request.Status)
                 ? "Applied"
                 : request.Status.Trim(),
-            Result = request.Result
+            Result = request.Result,
+            Notes = NormalizeOptional(request.Notes),
+            NextInterviewAt = request.NextInterviewAt
         };
 
         dbContext.JobApplications.Add(entity);
@@ -74,7 +77,7 @@ public sealed class CareerTrackerService(
             EventType = "Created",
             Status = entity.Status,
             Result = entity.Result,
-            Note = "Lamaran dicatat",
+            Note = null,
             OccurredAt = appliedDate
         });
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -101,6 +104,12 @@ public sealed class CareerTrackerService(
             entity.AppliedLink = NormalizeOptional(request.AppliedLink);
         if (request.AppliedDate is not null)
             entity.AppliedDate = request.AppliedDate.Value;
+        if (request.Notes is not null)
+            entity.Notes = NormalizeOptional(request.Notes);
+        if (request.ClearNextInterviewAt)
+            entity.NextInterviewAt = null;
+        else if (request.NextInterviewAt is not null)
+            entity.NextInterviewAt = request.NextInterviewAt.Value;
 
         var changedStatus = false;
         if (!string.IsNullOrWhiteSpace(request.Status) &&
@@ -116,6 +125,13 @@ public sealed class CareerTrackerService(
             entity.Result = request.Result.Value;
             changedResult = true;
         }
+        else if (changedStatus &&
+            request.Result is null &&
+            entity.Result == ApplicationResult.Rejected)
+        {
+            entity.Result = ApplicationResult.InProgress;
+            changedResult = true;
+        }
 
         var changedProgress = changedStatus || changedResult;
 
@@ -128,6 +144,21 @@ public sealed class CareerTrackerService(
             entity.LastUpdated = timeProvider.GetUtcNow();
         }
 
+        if (changedStatus || changedResult)
+        {
+            if (!entity.History.Any(entry => entry.EventType == "Created"))
+            {
+                entity.History.Add(new JobApplicationHistory
+                {
+                    EventType = "Created",
+                    Status = "Applied",
+                    Result = ApplicationResult.InProgress,
+                    Note = null,
+                    OccurredAt = entity.AppliedDate
+                });
+            }
+        }
+
         if (changedStatus)
         {
             entity.History.Add(new JobApplicationHistory
@@ -135,7 +166,7 @@ public sealed class CareerTrackerService(
                 EventType = "StageChanged",
                 Status = entity.Status,
                 Result = entity.Result,
-                Note = $"Status diperbarui ke {entity.Status}",
+                Note = null,
                 OccurredAt = entity.LastUpdated
             });
         }
@@ -147,7 +178,7 @@ public sealed class CareerTrackerService(
                 EventType = "ResultChanged",
                 Status = entity.Status,
                 Result = entity.Result,
-                Note = $"Hasil diperbarui ke {entity.Result}",
+                Note = null,
                 OccurredAt = entity.LastUpdated
             });
         }
@@ -168,6 +199,17 @@ public sealed class CareerTrackerService(
 
         var now = timeProvider.GetUtcNow();
         entity.LastUpdated = now;
+        if (!entity.History.Any(entry => entry.EventType == "Created"))
+        {
+            entity.History.Add(new JobApplicationHistory
+            {
+                EventType = "Created",
+                Status = "Applied",
+                Result = ApplicationResult.InProgress,
+                Note = null,
+                OccurredAt = entity.AppliedDate
+            });
+        }
         entity.History.Add(new JobApplicationHistory
         {
             EventType = "FollowUp",
@@ -476,6 +518,8 @@ public sealed class CareerTrackerService(
         item.Status,
         item.Result,
         item.SourceJobPostingId,
+        item.Notes,
+        item.NextInterviewAt,
         item.History
             .OrderByDescending(entry => entry.OccurredAt)
             .ThenByDescending(entry => entry.Id)
@@ -567,7 +611,9 @@ public sealed class CareerTrackerService(
                 LastUpdated = app.LastUpdated,
                 Status = string.IsNullOrWhiteSpace(app.Status) ? "Applied" : app.Status.Trim(),
                 Result = app.Result,
-                SourceJobPostingId = app.SourceJobPostingId
+                SourceJobPostingId = app.SourceJobPostingId,
+                Notes = NormalizeOptional(app.Notes),
+                NextInterviewAt = app.NextInterviewAt
             };
 
             var historyEntries = app.History ?? [];

@@ -2173,10 +2173,23 @@ select:focus-visible {
   color: #15803d;
 }
 
-.career-history-badge.is-resultchanged {
+.career-history-badge.is-resultchanged,
+.career-history-badge.is-result-rejected {
   border-color: #f5c2c7;
   background: #fdf2f2;
   color: #9f1239;
+}
+
+.career-history-badge.is-result-inprogress {
+  border-color: #e6b86a;
+  background: #fef7e6;
+  color: #8a5300;
+}
+
+.career-history-badge.is-result-accepted {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #15803d;
 }
 
 .career-history-body {
@@ -2334,6 +2347,58 @@ select:focus-visible {
   margin: 6px 0 0;
   font-size: 13px;
   color: var(--muted);
+}
+
+.career-interview-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid #93c5fd;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.career-card-notes {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.career-duplicate-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #e6b86a;
+  border-radius: 8px;
+  background: #fef7e6;
+  color: #8a5300;
+  font-size: 13px;
+}
+
+.ai-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.ai-status-pill.is-ready {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.ai-status-pill.is-warn {
+  border-color: #f5c2c7;
+  background: #fdf2f2;
+  color: #9f1239;
 }
 
 .dashboard-pager {

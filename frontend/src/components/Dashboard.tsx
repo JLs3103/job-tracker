@@ -32,6 +32,14 @@ interface DashboardProps {
 const CHANNELS_PER_PAGE = 5
 const FOLLOW_UPS_PER_PAGE = 5
 
+const interviewDateFormatter = new Intl.DateTimeFormat('id-ID', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 interface DashboardPagerProps {
   currentPage: number
   totalPages: number
@@ -100,6 +108,7 @@ export function Dashboard({
   const [restoreMode, setRestoreMode] = useState<CareerRestoreMode>('Merge')
   const [pendingReplaceBackup, setPendingReplaceBackup] =
     useState<CareerBackupPayload | null>(null)
+  const [nowMs] = useState(() => Date.now())
   const restoreInputRef = useRef<HTMLInputElement | null>(null)
 
   const reloadDashboardData = async () => {
@@ -336,6 +345,22 @@ export function Dashboard({
     [displayedFollowUpPage, filteredFollowUps],
   )
 
+  const upcomingInterviews = useMemo(() => {
+    const cutoff = nowMs - 2 * 60 * 60 * 1000
+    return applications
+      .filter((item) => {
+        if (item.result !== 'InProgress' || !item.nextInterviewAt) {
+          return false
+        }
+        const ts = Date.parse(item.nextInterviewAt)
+        return Number.isFinite(ts) && ts >= cutoff
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(a.nextInterviewAt!) - Date.parse(b.nextInterviewAt!),
+      )
+  }, [applications, nowMs])
+
   return (
     <section className="dashboard-workspace" aria-labelledby="dashboard-title">
       <div className="page-intro">
@@ -500,6 +525,62 @@ export function Dashboard({
               )}
             </section>
           </div>
+
+          {upcomingInterviews.length > 0 && (
+            <section className="dashboard-panel">
+              <div className="dashboard-panel-header">
+                <div>
+                  <h2>Interview Mendatang ({upcomingInterviews.length})</h2>
+                  <p className="dashboard-empty-note">
+                    Jadwal interview aktif yang sudah Anda catat di Career
+                    Tracker.
+                  </p>
+                </div>
+              </div>
+              <div className="dashboard-followup-list">
+                {upcomingInterviews.map((application) => (
+                  <article
+                    className="dashboard-followup-item"
+                    key={`iv-${application.id}`}
+                  >
+                    <div className="dashboard-followup-row">
+                      <div>
+                        <strong>
+                          {application.jobTitle} — {application.company}
+                        </strong>
+                        <p className="company-name">
+                          Jadwal:{' '}
+                          {interviewDateFormatter.format(
+                            new Date(application.nextInterviewAt!),
+                          )}{' '}
+                          • Status: {application.status}
+                        </p>
+                        {application.notes && (
+                          <p className="career-card-notes">
+                            Catatan: {application.notes}
+                          </p>
+                        )}
+                      </div>
+                      <div className="career-right-controls">
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() =>
+                            onAskAssistant({
+                              jobApplicationId: application.id,
+                              label: `${application.company} — ${application.jobTitle}`,
+                            })
+                          }
+                        >
+                          Persiapan di AI Assistant
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="dashboard-panel">
             <div className="dashboard-panel-header">

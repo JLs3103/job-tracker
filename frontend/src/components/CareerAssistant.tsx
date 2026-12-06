@@ -12,10 +12,12 @@ import {
 } from 'react'
 import {
   generateInterviewPrep,
+  getAiStatus,
   getAssistantContexts,
   sendCareerChat,
 } from '../services/assistantApi'
 import type {
+  AiProviderStatus,
   AssistantContextOption,
   AssistantContextRef,
   AssistantLanguage,
@@ -236,9 +238,24 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
   const [prepError, setPrepError] = useState<string | null>(null)
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
   const [isDraggingImage, setIsDraggingImage] = useState(false)
+  const [aiStatus, setAiStatus] = useState<AiProviderStatus | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const attachedImagesRef = useRef<AttachedImage[]>([])
+
+  useEffect(() => {
+    let active = true
+    getAiStatus()
+      .then((status) => {
+        if (active) setAiStatus(status)
+      })
+      .catch(() => {
+        // ignore optional status failure
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     attachedImagesRef.current = attachedImages
@@ -486,19 +503,33 @@ export function CareerAssistant({ initialContext }: CareerAssistantProps) {
             atau evaluasi lamaran langsung dengan konteks profil dan tracker Anda.
           </p>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={isSending}
-            onClick={() => {
-              setMessages([])
-              setErrorMessage(null)
-            }}
-          >
-            Reset Chat
-          </button>
-        )}
+        <div className="career-right-controls">
+          {aiStatus && (
+            <span
+              className={`ai-status-pill${
+                aiStatus.geminiConfigured || aiStatus.ollamaReachable
+                  ? ' is-ready'
+                  : ' is-warn'
+              }`}
+              title={`Gemini: ${aiStatus.geminiConfigured ? aiStatus.geminiModel : 'Tidak aktif'} • Ollama: ${aiStatus.ollamaReachable ? aiStatus.ollamaModel : 'Offline'}`}
+            >
+              AI: {aiStatus.activeMode}
+            </span>
+          )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={isSending}
+              onClick={() => {
+                setMessages([])
+                setErrorMessage(null)
+              }}
+            >
+              Reset Chat
+            </button>
+          )}
+        </div>
       </div>
 
       <nav className="status-tabs" aria-label="Mode AI Assistant">
