@@ -71,6 +71,13 @@ builder.Services.AddSingleton<IProfileService, ProfileService>();
 builder.Services.AddSingleton<ICoverLetterDocumentService, CoverLetterDocumentService>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<ICareerTrackerService, CareerTrackerService>();
+builder.Services.AddScoped<ITelegramNotifierService, TelegramNotifierService>();
+builder.Services.AddSingleton<AutoRefreshHostedService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AutoRefreshHostedService>());
+builder.Services.AddHttpClient(TelegramNotifierService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 builder.Services.AddHttpClient<IJobFetcherService, JobFetcherService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(20);

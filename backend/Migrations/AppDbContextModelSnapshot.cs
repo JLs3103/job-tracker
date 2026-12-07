@@ -303,6 +303,44 @@ namespace backend.Migrations
                     b.ToTable("JobTargetPresets");
                 });
 
+            modelBuilder.Entity("backend.Models.NotificationSetting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("AutoRefreshEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("IntervalMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastAutoRefreshAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LastStatusMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MinMatchScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TelegramBotToken")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TelegramChatId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TelegramEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("NotificationSettings");
+                });
+
             modelBuilder.Entity("backend.Models.OnGoingJob", b =>
                 {
                     b.Property<int>("Id")

@@ -27,6 +27,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<JobSearchPreference> JobSearchPreferences => Set<JobSearchPreference>();
 
+    public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var entity = modelBuilder.Entity<JobPosting>();
@@ -131,6 +133,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         var searchPref = modelBuilder.Entity<JobSearchPreference>();
         searchPref.HasKey(item => item.Id);
         ConfigureStringArray(searchPref.Property(item => item.EducationLevels));
+
+        var notificationSetting = modelBuilder.Entity<NotificationSetting>();
+        notificationSetting.HasKey(item => item.Id);
+        notificationSetting.Property(item => item.TelegramBotToken).HasMaxLength(200);
+        notificationSetting.Property(item => item.TelegramChatId).HasMaxLength(64);
+        notificationSetting.Property(item => item.LastStatusMessage).HasMaxLength(500);
+        notificationSetting.Property(item => item.LastAutoRefreshAt)
+            .HasConversion(
+                value => value.HasValue ? value.Value.ToUnixTimeMilliseconds() : (long?)null,
+                value => value.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(value.Value) : null);
     }
 
     private static void ConfigureUnixTimestamp(PropertyBuilder<DateTimeOffset> property)

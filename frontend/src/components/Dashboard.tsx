@@ -22,6 +22,7 @@ import {
   FOLLOW_UP_THRESHOLD_DAYS,
 } from '../utils/dashboardMetrics'
 import { ConfirmDialog } from './ConfirmDialog'
+import { TelegramSettingsModal } from './TelegramSettingsModal'
 
 interface DashboardProps {
   jobs: JobPosting[]
@@ -108,6 +109,7 @@ export function Dashboard({
   const [restoreMode, setRestoreMode] = useState<CareerRestoreMode>('Merge')
   const [pendingReplaceBackup, setPendingReplaceBackup] =
     useState<CareerBackupPayload | null>(null)
+  const [isTelegramOpen, setIsTelegramOpen] = useState(false)
   const [nowMs] = useState(() => Date.now())
   const restoreInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -372,13 +374,22 @@ export function Dashboard({
             lamaran yang perlu di-follow-up.
           </p>
         </div>
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onOpenCareerTracker}
-        >
-          Buka Career Tracker
-        </button>
+        <div className="career-right-controls">
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setIsTelegramOpen(true)}
+          >
+            Auto-Refresh &amp; Telegram
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onOpenCareerTracker}
+          >
+            Buka Career Tracker
+          </button>
+        </div>
       </div>
 
       {errorMessage && (
@@ -795,6 +806,15 @@ export function Dashboard({
             />
           )}
         </>
+      )}
+
+      {isTelegramOpen && (
+        <TelegramSettingsModal
+          onClose={() => setIsTelegramOpen(false)}
+          onRefreshCompleted={() => {
+            void reloadDashboardData()
+          }}
+        />
       )}
     </section>
   )

@@ -2401,6 +2401,11 @@ select:focus-visible {
   color: #9f1239;
 }
 
+.telegram-modal-form {
+  display: grid;
+  gap: 14px;
+}
+
 .dashboard-pager {
   display: flex;
   flex-wrap: wrap;
