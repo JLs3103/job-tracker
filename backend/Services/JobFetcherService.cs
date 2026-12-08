@@ -86,7 +86,7 @@ public sealed class JobFetcherService(
             .SelectMany(result => result.Articles)
             .ToArray();
 
-        if (failedSources.Length > 0 && articles.Length == 0)
+        if (results.Length > 0 && failedSources.Length == results.Length)
         {
             throw new JobSourcesUnavailableException(
                 $"All job sources failed: {string.Join(", ", failedSources)}.");

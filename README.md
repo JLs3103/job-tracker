@@ -1,20 +1,67 @@
-# Personal IT Job Tracker
+# Kerja IT — Personal Job Tracker
 
-## Jalankan aplikasi
+Aplikasi pelacak lamaran kerja dan pencari lowongan IT pribadi berbasis **ASP.NET Core (.NET 10)**, **SQLite (EF Core)**, dan **React + TypeScript (Vite)**.
 
-Prasyarat: .NET 10 SDK, Node.js, dan npm.
+## Fitur Utama
 
-- **Windows:** jalankan `run.bat`, atau di PowerShell gunakan `.\run.ps1`.
-- **Linux/macOS:** jalankan `bash ./run.sh`.
+1. **Dashboard (`/`)**
+   - Ringkasan KPI (`Total Lamaran`, `Tahap Lanjut`, `Perlu Follow-Up >=7 Hari`, `Pipeline & Sumber`).
+   - Grafik `Channel Lamaran` (paginasi) dan `Aktivitas Bulanan (6 Bulan Terakhir)`.
+   - Pengingat **Interview Mendatang**, antrean **Perlu Follow-Up** (dengan pencarian, paginasi, aksi **Sudah Follow-Up**, dan pintasan **Tanya AI**).
+   - **Backup & Export Data:** Backup/Restore penuh (`JSON`, mode *Merge* atau *Replace*) dan export daftar lamaran ke **Excel (`.xlsx`)** terformat.
+   - Pengaturan **Auto-Refresh & Telegram** (penjadwalan otomatis di background + notifikasi Telegram untuk loker baru maupun ringkasan saat belum ada loker baru).
 
-Launcher membangun backend, memasang dependensi frontend jika belum tersedia, lalu menjalankan keduanya dalam mode integrasi. Migrasi SQLite diterapkan otomatis saat backend mulai. Tekan `Ctrl+C` untuk menghentikan layanan.
+2. **Lowongan IT (`/jobs`)**
+   - Mengambil lowongan dari berbagai portal kerja Indonesia, memfilter sesuai **Target Kerja** & **Profil CV**, lalu mengekstrak detail dan skor kecocokan CV menggunakan AI (Ollama lokal / Gemini).
+   - Mendukung **Coba ekstrak ulang**, simpan lowongan, dan **Tandai Dilamar** yang otomatis tersinkron ke Career Tracker.
 
-- Aplikasi: http://localhost:5173
-- Backend API: http://localhost:5227
-- OpenAPI: http://localhost:5227/openapi/v1.json
+3. **Career Tracker (`/career/applied`, `/career/ongoing`, `/career/sites`)**
+   - **Job Applied:** Kelola status tahap, hasil (`In Progress`, `Accepted`, `Rejected`), catatan & jadwal interview, peringatan duplikat, aksi **Sudah Follow-Up**, timeline **Riwayat**, dan **Export Excel (`.xlsx`)**.
+   - **On Going:** Bookmark lowongan sementara sebelum dilamar.
+   - **Career Site:** Daftar portal karir perusahaan dengan drag-and-drop urutan dan edit link inline.
 
-Ekstraksi mencoba model lokal Ollama `qwen3:4b` terlebih dahulu, lalu menggunakan Gemini jika Ollama tidak tersedia atau hasilnya tidak valid. Siapkan Ollama dan jalankan `ollama pull qwen3:4b`. Gemini API key tetap opsional; jika kedua provider gagal, backend menyimpan lowongan dengan data ekstraksi fallback untuk ditinjau.
+4. **Cover Letter Generator (`/cover-letter`)**
+   - Membuat surat lamaran ATS-friendly (Bahasa Indonesia / Inggris) dari teks atau screenshot JD (`Ctrl+V` / drag & drop / upload gambar), lengkap dengan export **Word (`.docx`)** dan **PDF**.
 
-Jika ekstraksi gagal, atur Gemini API key dan model yang tersedia, lalu pilih **Coba ekstrak ulang** pada kartu lowongan. Proses ini mengambil ulang feed sumber; jika artikelnya sudah tidak ada di feed, gunakan tautan sumber pada kartu.
+5. **AI Assistant (`/assistant`)**
+   - **Chat Copilot:** Asisten tanya-jawab & simulasi interview berbasis konteks Profil CV serta data Career Tracker.
+   - **Interview Prep & CV Fit:** Analisis skor kecocokan CV, kekuatan & gap, serta latihan pertanyaan HR/Teknis/Studi Kasus dari konteks lamaran, deskripsi teks, maupun screenshot JD.
 
-Refresh pertama memeriksa postingan dalam 7 hari terakhir. Setelah refresh sukses, pemeriksaan berikutnya dimulai dari waktu pemeriksaan sukses terakhir, dengan batas lookback maksimum 7 hari. Lowongan disimpan saat ekstraksi tiap artikel selesai, jadi hasil yang sudah diproses tidak hilang jika refresh terputus; checkpoint baru maju setelah semua sumber berhasil diperiksa. Jika ada sumber yang gagal, checkpoint tidak maju agar postingan dari sumber itu tidak terlewat. Data yang sudah tersimpan lebih lama tidak dihapus otomatis. Daftar menampilkan 20 lowongan per halaman. Klik biasa maupun klik tengah pada **Lihat Lowongan** menandai lowongan baru sebagai **Dilihat**.
+---
+
+## Cara Menjalankan
+
+**Prasyarat:** `.NET 10 SDK`, `Node.js`, dan `npm`.
+
+- **Mode Pengembangan (Windows):** jalankan `run.bat` atau `.\run.ps1` di PowerShell.
+- **Mode Pengembangan (Linux/macOS):** jalankan `bash ./run.sh`.
+- **Aplikasi Desktop Windows (`.exe` / System Tray):** jalankan `.\build-exe.ps1` untuk mem-build `.exe` siap pakai.
+
+Launcher akan mem-build backend, memasang dependensi frontend jika belum ada, menerapkan migrasi SQLite otomatis ke `jobs.db`, lalu menjalankan kedua layanan:
+- **Aplikasi:** `http://localhost:5173`
+- **Backend API:** `http://localhost:5227`
+- **OpenAPI:** `http://localhost:5227/openapi/v1.json`
+
+Tekan `Ctrl+C` untuk menghentikan layanan.
+
+---
+
+## Konfigurasi AI & Telegram
+
+- **AI Provider:** Ekstraksi lowongan mencoba **Ollama** lokal terlebih dahulu (default `qwen3:4b` di `http://localhost:11434`) dan otomatis fallback ke **Gemini** (dengan retry otomatis) jika `Ai:GeminiApiKey` dikonfigurasi di `backend/appsettings.Development.json` atau environment variable. Fitur Cover Letter dan AI Assistant menggunakan Gemini terlebih dahulu lalu Ollama sebagai fallback.
+- **Telegram Notifikasi (Opsional):** Buat bot lewat `@BotFather` di Telegram, klik **Start** pada bot Anda, lalu masukkan **Bot Token** dan **Chat ID** melalui tombol **Auto-Refresh & Telegram** di halaman Dashboard (tersimpan lokal di `jobs.db`).
+
+---
+
+## Menjalankan Pengujian
+
+```powershell
+# Backend unit tests
+dotnet test backend.Tests/backend.Tests.csproj
+
+# Frontend typecheck, build, & lint
+Set-Location frontend
+npx tsc -b
+npx vite build --emptyOutDir false
+npm run lint
+```

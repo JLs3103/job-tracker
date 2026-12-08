@@ -2011,7 +2011,7 @@ select:focus-visible {
 
 .dashboard-charts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -2431,4 +2431,34 @@ select:focus-visible {
   min-height: 34px;
   padding: 6px 12px;
   font-size: 12.5px;
+}
+
+@media (max-width: 640px) {
+  .dashboard-panel {
+    padding: 14px;
+  }
+
+  .dashboard-followup-search {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .dashboard-restore-controls {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .dashboard-backup-actions > .button,
+  .dashboard-restore-controls > .button,
+  .dashboard-restore-mode {
+    width: 100%;
+  }
+
+  .dashboard-followup-form input {
+    flex: 1 1 100%;
+  }
+
+  .career-history-time {
+    width: 100%;
+  }
 }

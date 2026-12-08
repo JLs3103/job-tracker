@@ -102,17 +102,33 @@ public sealed class AutoRefreshHostedService(
                 }
 
                 var sentCount = 0;
-                if (setting.TelegramEnabled &&
-                    matchedJobs.Length > 0 &&
+                var canNotifyTelegram = setting.TelegramEnabled &&
                     !string.IsNullOrWhiteSpace(setting.TelegramBotToken) &&
-                    !string.IsNullOrWhiteSpace(setting.TelegramChatId))
+                    !string.IsNullOrWhiteSpace(setting.TelegramChatId);
+
+                if (canNotifyTelegram)
                 {
-                    await telegramNotifier.SendNewJobsAsync(
-                        setting.TelegramBotToken,
-                        setting.TelegramChatId,
-                        matchedJobs,
-                        cancellationToken);
-                    sentCount = matchedJobs.Length;
+                    if (matchedJobs.Length > 0)
+                    {
+                        await telegramNotifier.SendNewJobsAsync(
+                            setting.TelegramBotToken!,
+                            setting.TelegramChatId!,
+                            matchedJobs,
+                            cancellationToken);
+                        sentCount = matchedJobs.Length;
+                    }
+                    else
+                    {
+                        var emptyDetail = refreshResult.NewJobsCount > 0 && setting.MinMatchScore > 0
+                            ? $"Ditemukan {refreshResult.NewJobsCount} loker baru, namun belum ada yang mencapai skor minimal {setting.MinMatchScore}%."
+                            : refreshResult.Message;
+                        await telegramNotifier.SendStatusMessageAsync(
+                            setting.TelegramBotToken!,
+                            setting.TelegramChatId!,
+                            "Kerja IT — Refresh Otomatis",
+                            emptyDetail,
+                            cancellationToken);
+                    }
                 }
 
                 var summary = refreshResult.NewJobsCount == 0

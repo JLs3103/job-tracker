@@ -39,6 +39,17 @@ public sealed class TelegramNotifierService(
         return SendHtmlMessageAsync(botToken, chatId, message, cancellationToken);
     }
 
+    public Task SendStatusMessageAsync(
+        string botToken,
+        string chatId,
+        string title,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        var text = $"<b>{WebUtility.HtmlEncode(title)}</b>\n{WebUtility.HtmlEncode(detail)}";
+        return SendHtmlMessageAsync(botToken, chatId, text, cancellationToken);
+    }
+
     public static string FormatNewJobsMessage(IReadOnlyList<JobPostingResponse> newJobs)
     {
         var sb = new StringBuilder();
