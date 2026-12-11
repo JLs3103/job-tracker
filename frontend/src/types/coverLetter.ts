@@ -1,5 +1,9 @@
 export type CoverLetterLanguage = 'Auto' | 'Indonesian' | 'English'
 
+export type CoverLetterTone = 'Formal' | 'Casual' | 'Concise'
+
+export type CoverLetterLength = 'Short' | 'Long'
+
 export interface CoverLetterPrefill {
   companyName: string
   jobTitle: string
@@ -12,6 +16,8 @@ export interface GenerateCoverLetterRequest {
   location?: string | null
   jobDescription?: string
   language: CoverLetterLanguage
+  tone?: CoverLetterTone
+  length?: CoverLetterLength
   images?: File[]
 }
 

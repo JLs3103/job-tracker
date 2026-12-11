@@ -28,4 +28,12 @@ public interface IAiExtractorService
         string contextBlock,
         string? contextLabel,
         CancellationToken cancellationToken);
+
+    Task<(ResumeScanReport Report, string ProviderUsed)> AnalyzeResumeAsync(
+        string resumeText,
+        string jobContextBlock,
+        string? customJobDescription,
+        IReadOnlyList<CoverLetterImage>? images,
+        string? language,
+        CancellationToken cancellationToken);
 }

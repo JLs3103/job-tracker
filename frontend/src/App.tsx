@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from 'react'
 import { CareerAssistant } from './components/CareerAssistant'
+import { ResumeChecker } from './components/ResumeChecker'
 import { CareerTracker, type CareerTab } from './components/CareerTracker'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { CoverLetterGenerator } from './components/CoverLetterGenerator'
@@ -118,6 +119,9 @@ function parseRoute(pathname: string): {
   if (normalized === '/cover-letter') {
     return { page: 'cover-letter', careerTab: 'applied' }
   }
+  if (normalized === '/resume-checker') {
+    return { page: 'resume-checker', careerTab: 'applied' }
+  }
   if (normalized === '/assistant') {
     return { page: 'assistant', careerTab: 'applied' }
   }
@@ -133,6 +137,9 @@ function toRoutePath(page: AppPage, careerTab: CareerTab): string {
   }
   if (page === 'cover-letter') {
     return '/cover-letter'
+  }
+  if (page === 'resume-checker') {
+    return '/resume-checker'
   }
   if (page === 'assistant') {
     return '/assistant'
@@ -647,6 +654,8 @@ function App() {
             key={coverLetterKey}
             prefill={coverLetterPrefill}
           />
+        ) : activePage === 'resume-checker' ? (
+          <ResumeChecker onOpenCoverLetter={handleOpenCoverLetter} />
         ) : activePage === 'assistant' ? (
           <CareerAssistant
             key={assistantKey}

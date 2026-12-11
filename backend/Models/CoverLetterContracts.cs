@@ -21,6 +21,12 @@ public sealed record GenerateCoverLetterRequest
     [MaxLength(40)]
     public string Language { get; init; } = "Auto";
 
+    [MaxLength(20)]
+    public string Tone { get; init; } = "Formal";
+
+    [MaxLength(20)]
+    public string Length { get; init; } = "Short";
+
     public IReadOnlyList<CoverLetterImage>? Images { get; init; }
 }
 

@@ -546,6 +546,42 @@ public sealed class JobIngestionRelevanceTests
                 [new InterviewPrepQuestion("HR", "Why this role?", "Tip", "Outline")],
                 "Stub",
                 contextLabel));
+
+        public Task<(ResumeScanReport Report, string ProviderUsed)> AnalyzeResumeAsync(
+            string resumeText,
+            string jobContextBlock,
+            string? customJobDescription,
+            IReadOnlyList<CoverLetterImage>? images,
+            string? language,
+            CancellationToken cancellationToken) =>
+            Task.FromResult((
+                new ResumeScanReport(
+                    85,
+                    2,
+                    "Stub summary",
+                    ["Strong C#"],
+                    ["Add metrics"],
+                    new ResumeCategoryScore(80, 1),
+                    new ResumeCategoryScore(85, 1),
+                    new ResumeCategoryScore(90, 0),
+                    new ResumeCategoryScore(100, 0),
+                    new ResumeCategoryScore(95, 0),
+                    ["Built web app"],
+                    true,
+                    "Pass",
+                    [new ResumeSkillMatchItem("C#", true, 2, 3)],
+                    [new ResumeSkillMatchItem("Communication", true, 1, 1)],
+                    [new ResumeDateCheckItem("Work Experience", true, true, true, true)],
+                    true,
+                    "1 page",
+                    [],
+                    [new ResumeSectionCheckItem("Summary", "Developer", true)],
+                    true,
+                    "Good tone",
+                    ["#Professional"],
+                    true,
+                    "No cliches"),
+                "Stub"));
     }
 
     [Fact]

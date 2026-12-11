@@ -16,7 +16,9 @@ import {
 import type { AiProviderStatus } from '../types/assistant'
 import type {
   CoverLetterLanguage,
+  CoverLetterLength,
   CoverLetterPrefill,
+  CoverLetterTone,
   GenerateCoverLetterResponse,
   SaveCoverLetterResponse,
 } from '../types/coverLetter'
@@ -40,6 +42,8 @@ export function CoverLetterGenerator({ prefill }: CoverLetterGeneratorProps) {
   const [jobTitle, setJobTitle] = useState(prefill?.jobTitle ?? '')
   const [location, setLocation] = useState(prefill?.location ?? '')
   const [language, setLanguage] = useState<CoverLetterLanguage>('Auto')
+  const [tone, setTone] = useState<CoverLetterTone>('Formal')
+  const [length, setLength] = useState<CoverLetterLength>('Short')
   const [jobDescription, setJobDescription] = useState('')
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
   const [isDraggingImage, setIsDraggingImage] = useState(false)
@@ -187,6 +191,8 @@ export function CoverLetterGenerator({ prefill }: CoverLetterGeneratorProps) {
         location: location.trim() || null,
         jobDescription: jobDescription.trim(),
         language,
+        tone,
+        length,
         images: attachedImages.map((item) => item.file),
       })
       setResult(generated)
@@ -369,6 +375,42 @@ export function CoverLetterGenerator({ prefill }: CoverLetterGeneratorProps) {
               <option value="English">English</option>
             </select>
           </label>
+          <div className="profile-field">
+            <span className="field-label">Tone</span>
+            <div className="cl-pill-group">
+              {(['Formal', 'Casual', 'Concise'] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  disabled={isGenerating}
+                  className={`button ${
+                    tone === item ? 'button-primary' : 'button-secondary'
+                  }`}
+                  onClick={() => setTone(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="profile-field">
+            <span className="field-label">Panjang (Short ~250 / Long ~350 kata)</span>
+            <div className="cl-pill-group">
+              {(['Short', 'Long'] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  disabled={isGenerating}
+                  className={`button ${
+                    length === item ? 'button-primary' : 'button-secondary'
+                  }`}
+                  onClick={() => setLength(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <label className="profile-field cover-jd-field">

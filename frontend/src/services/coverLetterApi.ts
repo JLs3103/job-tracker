@@ -59,6 +59,12 @@ export async function generateCoverLetter(
     formData.append('location', request.location)
   }
   formData.append('language', request.language)
+  if (request.tone) {
+    formData.append('tone', request.tone)
+  }
+  if (request.length) {
+    formData.append('length', request.length)
+  }
   if (request.jobDescription) {
     formData.append('jobDescription', request.jobDescription)
   }

@@ -43,6 +43,12 @@ public sealed class CoverLetterController(
         [MaxLength(40)]
         public string Language { get; set; } = "Auto";
 
+        [MaxLength(20)]
+        public string Tone { get; set; } = "Formal";
+
+        [MaxLength(20)]
+        public string Length { get; set; } = "Short";
+
         public List<IFormFile>? Images { get; set; }
     }
 
@@ -88,6 +94,8 @@ public sealed class CoverLetterController(
             Location = form.Location,
             JobDescription = form.JobDescription,
             Language = form.Language,
+            Tone = form.Tone,
+            Length = form.Length,
             Images = images
         };
 

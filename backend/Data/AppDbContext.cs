@@ -29,6 +29,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
 
+    public DbSet<ResumeScan> ResumeScans => Set<ResumeScan>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var entity = modelBuilder.Entity<JobPosting>();
@@ -143,6 +145,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             .HasConversion(
                 value => value.HasValue ? value.Value.ToUnixTimeMilliseconds() : (long?)null,
                 value => value.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(value.Value) : null);
+
+        var resumeScan = modelBuilder.Entity<ResumeScan>();
+        resumeScan.HasKey(item => item.Id);
+        resumeScan.HasIndex(item => item.CreatedAt);
+        resumeScan.Property(item => item.TargetLabel).HasMaxLength(300).IsRequired();
+        resumeScan.Property(item => item.FileName).HasMaxLength(260).IsRequired();
+        resumeScan.Property(item => item.ProviderUsed).HasMaxLength(40).IsRequired();
+        resumeScan.Property(item => item.ReportJson).IsRequired();
+        resumeScan.Property(item => item.ResumeText).IsRequired();
+        ConfigureUnixTimestamp(resumeScan.Property(item => item.CreatedAt));
     }
 
     private static void ConfigureUnixTimestamp(PropertyBuilder<DateTimeOffset> property)

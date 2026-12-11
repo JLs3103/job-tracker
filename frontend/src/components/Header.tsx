@@ -1,12 +1,19 @@
 import type { MouseEvent } from 'react'
 
-export type AppPage = 'dashboard' | 'jobs' | 'career' | 'cover-letter' | 'assistant'
+export type AppPage =
+  | 'dashboard'
+  | 'jobs'
+  | 'career'
+  | 'cover-letter'
+  | 'resume-checker'
+  | 'assistant'
 
 const navItems: Array<{ page: AppPage; label: string; href: string }> = [
   { page: 'dashboard', label: 'Dashboard', href: '/' },
   { page: 'jobs', label: 'Lowongan IT', href: '/jobs' },
   { page: 'career', label: 'Career Tracker', href: '/career/applied' },
   { page: 'cover-letter', label: 'Cover Letter', href: '/cover-letter' },
+  { page: 'resume-checker', label: 'Resume Checker', href: '/resume-checker' },
   { page: 'assistant', label: 'AI Assistant', href: '/assistant' },
 ]
 
